@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recherche · Terroir</title>
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icone-180.png">
+  <link rel="manifest" href="manifest.json">
+  <script>for (const t of ["pageswap", "pagereveal"]) addEventListener(t, (e) => { const v = e.viewTransition; if (v) for (const p of ["ready", "finished", "updateCallbackDone"]) v[p]?.catch(() => {}); });</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
+  <link href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css" rel="stylesheet">
+  <link href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css" rel="stylesheet">
+  <link href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css" rel="stylesheet">
+  <link href="style.css?v=28" rel="stylesheet">
+</head>
+<body>
+  <a class="evitement" href="#onglets">Aller à la recherche</a>
+  <div class="app">
+    <!-- Mode « carte seule » posé avant le premier affichage : le panneau ne s'affiche pas pour disparaître aussitôt. -->
+    <script>if (new URLSearchParams(location.search).get("vue") === "carte") document.currentScript.parentElement.classList.add("plein");</script>
+    <aside class="panneau" id="panneau" aria-label="Ma recherche">
+      <header class="barre-projet" data-entree>
+        <a class="marque-nom" href="/" translate="no" aria-label="Terroir, accueil">Terroir</a>
+        <div class="barre-actions-projet">
+          <span class="sauvegarde" id="sauvegarde" aria-live="polite"></span>
+          <button type="button" class="bouton-discret" id="partager"><i class="ph ph-link" aria-hidden="true"></i>Copier le lien</button>
+        </div>
+      </header>
+
+      <div class="titre-projet" data-entree>
+        <label class="visuellement-cache" for="nom-projet">Nom de la recherche</label>
+        <input id="nom-projet" name="nom" class="nom-projet" type="text" maxlength="120" spellcheck="false" autocomplete="off">
+        <p class="aide" id="ville-etat" aria-live="polite">Chargement…</p>
+      </div>
+
+      <section class="resultat-mobile" id="resultat-mobile" aria-live="polite" aria-label="Résultat" hidden></section>
+
+      <fieldset class="concept" data-entree>
+        <legend>Quel restaurant voulez-vous ouvrir ?</legend>
+        <div class="segments" id="concept">
+          <label><input type="radio" name="concept" value="passage" checked><span><strong>Dans un lieu de passage</strong>Centre, gare, rues commerçantes</span></label>
+          <label><input type="radio" name="concept" value="quartier"><span><strong>Pour un quartier</strong>Habitants, livraison, clients fidèles</span></label>
+        </div>
+      </fieldset>
+
+      <div class="onglets" id="onglets" role="tablist" aria-label="Vues de la recherche" data-entree>
+        <span class="onglets-trait" id="onglets-trait" aria-hidden="true"></span>
+        <button type="button" role="tab" id="onglet-adresses" aria-controls="vue-adresses" aria-selected="true">Mes adresses <span class="compteur" id="compte-adresses">0</span></button>
+        <button type="button" role="tab" id="onglet-locaux" aria-controls="vue-locaux" aria-selected="false" tabindex="-1">Locaux libres <span class="compteur" id="compte-locaux">0</span></button>
+        <button type="button" role="tab" id="onglet-suggestions" aria-controls="vue-suggestions" aria-selected="false" tabindex="-1">Meilleurs coins</button>
+        <button type="button" role="tab" id="onglet-reseau" aria-controls="vue-reseau" aria-selected="false" tabindex="-1">Mes restaurants <span class="compteur" id="compte-reseau">0</span></button>
+      </div>
+
+      <section class="vue" id="vue-adresses" role="tabpanel" aria-labelledby="onglet-adresses" tabindex="0">
+        <div class="outils-liste" id="outils-adresses" hidden>
+          <button type="button" class="bouton-discret" id="exporter-adresses"><i class="ph ph-download-simple" aria-hidden="true"></i>Exporter en CSV</button>
+        </div>
+        <div id="adresses-etat" aria-live="polite"></div>
+        <ol class="liste" id="adresses"></ol>
+      </section>
+
+      <section class="vue" id="vue-locaux" role="tabpanel" aria-labelledby="onglet-locaux" tabindex="0" hidden>
+        <p class="aide">Locaux qui semblent vides aujourd'hui, classés par note : restaurants fermés depuis moins de deux ans sans repreneur (registre SIRENE) et commerces signalés vides sur OpenStreetMap. À vérifier sur place : rien ne garantit qu'ils sont à louer.</p>
+        <div id="locaux-etat" aria-live="polite"></div>
+        <ol class="liste" id="locaux"></ol>
+      </section>
+
+      <section class="vue" id="vue-suggestions" role="tabpanel" aria-labelledby="onglet-suggestions" tabindex="0" hidden>
+        <p class="aide" id="suggestions-aide"></p>
+        <div id="suggestions-etat" aria-live="polite"></div>
+        <ol class="liste" id="suggestions"></ol>
+      </section>
+
+      <section class="vue" id="vue-reseau" role="tabpanel" aria-labelledby="onglet-reseau" tabindex="0" hidden>
+        <p class="aide">Vous avez déjà des restaurants dans cette ville ? Ajoutez-les : Terroir vous dira si une nouvelle adresse leur volerait des clients.</p>
+        <div id="reseau-etat" aria-live="polite"></div>
+        <ul class="liste" id="reseau"></ul>
+      </section>
+
+      <details class="concurrence" id="concurrence">
+        <summary>
+          <span class="concurrence-titre">Réglages</span>
+          <span class="concurrence-resume" id="concurrence-resume"></span>
+        </summary>
+        <div class="concurrence-corps">
+          <fieldset class="champ">
+            <legend>Type d'établissement</legend>
+            <div class="puces" id="types" role="group"></div>
+          </fieldset>
+          <div class="champ">
+            <label for="cuisine">Cuisine</label>
+            <div class="saisie">
+              <i class="ph ph-fork-knife" aria-hidden="true"></i>
+              <select id="cuisine" name="cuisine"><option value="">Toutes les cuisines</option></select>
+            </div>
+          </div>
+          <div class="curseur">
+            <label for="rayon">Vos clients viennent de <output for="rayon" id="rayon-val"></output> au plus</label>
+            <input id="rayon" name="rayon" type="range" min="300" max="3000" step="100" value="1000">
+          </div>
+          <div class="curseur">
+            <label for="rayon-concurrence">Concurrents comptés à moins de <output for="rayon-concurrence" id="rayon-concurrence-val"></output></label>
+            <input id="rayon-concurrence" name="rayon_concurrence" type="range" min="200" max="2000" step="100" value="500">
+          </div>
+          <div class="curseur">
+            <label for="ecart">Écart entre deux suggestions <output for="ecart" id="ecart-val"></output></label>
+            <input id="ecart" name="ecart" type="range" min="0" max="2000" step="100" value="800">
+          </div>
+        </div>
+      </details>
+
+      <footer class="pied">
+        <p>Distances à vol d'oiseau, habitants en logement ordinaire. Un score compare des emplacements ; ce n'est pas une prévision de chiffre d'affaires.</p>
+        <p>Données © contributeurs OpenStreetMap (ODbL), Insee Filosofi 2021, IGN Géoplateforme.</p>
+      </footer>
+    </aside>
+
+    <main class="carte-zone">
+      <div id="carte" role="region" aria-label="Carte : cliquez sur un point pour l'évaluer"></div>
+
+      <!-- Ouverture d'une ville : visible sur la carte, même quand le panneau est replié. -->
+      <div class="chargement" id="chargement" hidden>
+        <strong id="chargement-titre"></strong>
+        <span id="chargement-texte"></span>
+        <span class="chargement-barre" aria-hidden="true"><span></span></span>
+        <ol class="chargement-etapes" id="chargement-etapes" hidden></ol>
+        <span class="chargement-duree" id="chargement-duree" aria-hidden="true"></span>
+        <p class="visuellement-cache" id="chargement-annonce" role="status" aria-live="polite"></p>
+        <a class="bouton" href="/" id="chargement-retour" hidden>Revenir à l'accueil</a>
+      </div>
+
+      <form class="recherche" id="recherche" role="search" autocomplete="off" data-entree>
+        <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+        <label class="visuellement-cache" for="recherche-texte">Évaluer une adresse</label>
+        <input id="recherche-texte" name="adresse" type="search" placeholder="Évaluer une adresse…" spellcheck="false"
+               role="combobox" aria-expanded="false" aria-controls="recherche-liste" aria-autocomplete="list" aria-keyshortcuts="/">
+        <kbd class="raccourci" aria-hidden="true">/</kbd>
+        <ul class="recherche-liste" id="recherche-liste" role="listbox" hidden></ul>
+      </form>
+
+      <div class="outils-haut" data-entree>
+        <a class="marque-pastille" href="/" translate="no" aria-label="Terroir, accueil">Terroir</a>
+        <button type="button" class="bascule-panneau" id="bascule-panneau" aria-controls="panneau" aria-expanded="true"><i class="ph ph-arrows-out" aria-hidden="true"></i><span>Carte seule</span></button>
+      </div>
+
+      <!-- Comparateur des points testés : une pilule qui s'ouvre en classement (d'après « Dynamic Action », 21st.dev). -->
+      <section class="comparateur" id="comparateur" aria-label="Points testés" hidden>
+        <button type="button" class="comparateur-resume" id="comparateur-resume" aria-expanded="false" aria-controls="comparateur-corps">
+          <span class="comparateur-note" id="comparateur-note"></span>
+          <span class="comparateur-texte" id="comparateur-texte"></span>
+          <i class="ph ph-caret-up comparateur-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="comparateur-corps" id="comparateur-corps" hidden>
+          <p class="comparateur-titre">Classés de la meilleure note à la moins bonne</p>
+          <ol class="comparateur-liste" id="comparateur-liste"></ol>
+          <button type="button" class="bouton-lien" id="effacer-essais"><i class="ph ph-eraser" aria-hidden="true"></i>Tout effacer</button>
+        </div>
+      </section>
+
+      <!-- Téléphone : la légende n'a pas la place, ce bouton allume la carte des notes. -->
+      <button type="button" class="bascule-notes" id="bascule-notes" aria-pressed="false"><i class="ph ph-squares-four" aria-hidden="true"></i><span>Carte des notes</span><span class="mini-degrade" aria-hidden="true"></span></button>
+
+      <p class="astuce" id="astuce"><i class="ph ph-cursor-click" aria-hidden="true"></i>Cliquez sur la carte pour noter un endroit, ou sur un restaurant pour voir ses concurrents.</p>
+
+      <div class="legende" data-entree>
+        <button type="button" class="legende-tete" id="legende-tete" aria-expanded="true" aria-controls="legende-corps">
+          <i class="ph ph-stack" aria-hidden="true"></i><span>Sur la carte</span><i class="ph ph-caret-down legende-chevron" aria-hidden="true"></i>
+        </button>
+        <div class="legende-corps" id="legende-corps">
+        <fieldset class="legende-fond" id="fond-carte">
+          <legend>Colorer la ville</legend>
+          <div class="segment-fond">
+            <label><input type="radio" name="fond" value="aucun" checked><span>Rien</span></label>
+            <label><input type="radio" name="fond" value="notes"><span>Notes</span></label>
+            <label><input type="radio" name="fond" value="habitants"><span>Habitants</span></label>
+          </div>
+          <div class="legende-echelle" id="legende-notes" hidden>
+            <div class="legende-degrade"></div>
+            <div class="legende-bornes"><span>0</span><span id="legende-notes-titre">Note de passage</span><span>10</span></div>
+          </div>
+          <div class="legende-echelle" id="legende-habitants" hidden>
+            <div class="legende-rampe"><span></span><span></span><span></span><span></span><span></span></div>
+            <div class="legende-bornes"><span>peu</span><span>habitants</span><span id="legende-max">beaucoup</span></div>
+          </div>
+        </fieldset>
+        <fieldset class="legende-filtres" id="filtres-carte">
+          <legend class="visuellement-cache">Afficher sur la carte</legend>
+          <label><input type="checkbox" value="restaurant" checked><span class="sym" style="background:#2b1519"></span>Restaurants</label>
+          <label><input type="checkbox" value="fast_food" checked><span class="sym" style="background:#b2453a"></span>Restauration rapide</label>
+          <label><input type="checkbox" value="cafe" checked><span class="sym" style="background:#c9a46a"></span>Cafés</label>
+          <label><input type="checkbox" value="epicerie" checked><span class="sym" style="background:#5f8f4e"></span>Épiceries</label>
+          <label><input type="checkbox" value="locaux" checked><span class="sym sym-local"></span>Locaux libres</label>
+        </fieldset>
+        <ul class="legende-symboles">
+          <li><span class="sym sym-essai">7,5</span>Points testés</li>
+          <li><span class="sym sym-adresse"></span>Vos adresses</li>
+          <li><span class="sym sym-suggestion">1</span>Meilleurs coins</li>
+          <li><span class="sym sym-reseau"></span>Vos restaurants</li>
+          <li><span class="sym sym-concurrence"></span>Zone des concurrents comptés</li>
+        </ul>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/motion@11.18.2/dist/motion.js"></script>
+  <script src="mouvement.js?v=13"></script>
+  <script src="fond.js?v=23"></script>
+  <script src="app.js?v=30"></script>
+</body>
+</html>

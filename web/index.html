@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Terroir · Le bon emplacement pour votre restaurant</title>
+  <meta name="description" content="Avant de signer un bail, testez l'adresse : une note sur 10 qui compare l'emplacement à toute la ville (passage, concurrence, habitants).">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="__ORIGINE__/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:site_name" content="Terroir">
+  <meta property="og:title" content="Avant de signer un bail, testez l'adresse">
+  <meta property="og:description" content="Une note sur 10 qui compare l'adresse d'un local à toute la ville : passage, concurrence, habitants. Gratuit, sans compte.">
+  <meta property="og:url" content="__ORIGINE__/">
+  <meta property="og:image" content="__ORIGINE__/partage.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Carte de Mulhouse avec des emplacements notés sur 10 par Terroir.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icone-180.png">
+  <link rel="manifest" href="manifest.json">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Terroir", "url": "__ORIGINE__/",
+    "applicationCategory": "BusinessApplication", "operatingSystem": "Web", "inLanguage": "fr",
+    "description": "Une note sur 10 qui compare l'adresse d'un local à toute la ville : passage, concurrence, habitants.",
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}}</script>
+  <script>for (const t of ["pageswap", "pagereveal"]) addEventListener(t, (e) => { const v = e.viewTransition; if (v) for (const p of ["ready", "finished", "updateCallbackDone"]) v[p]?.catch(() => {}); });</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://upload.wikimedia.org">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Spectral:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css" rel="stylesheet">
+  <link href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css" rel="stylesheet">
+  <link href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css" rel="stylesheet">
+  <link href="style.css?v=28" rel="stylesheet">
+  <link href="accueil.css?v=20" rel="stylesheet">
+</head>
+<body class="accueil">
+  <a class="evitement" href="#lanceur">Aller à la recherche</a>
+  <span class="repere-haut" id="repere-haut" aria-hidden="true"></span>
+
+  <header class="entete" id="entete">
+    <a class="marque" href="/" translate="no">Terroir</a>
+    <nav aria-label="Navigation principale">
+      <a href="#terrain">Exemples</a>
+      <a href="#methode">Comment ça marche</a>
+      <a href="#questions">Questions</a>
+      <a href="#projets" id="lien-recherches" hidden>Mes recherches</a>
+    </nav>
+    <a class="bouton-encre entete-action" href="#lanceur">Tester une adresse</a>
+  </header>
+
+  <main>
+    <!-- Ouverture : le texte à gauche, une vraie carte de Mulhouse à droite, sur laquelle on peut cliquer. -->
+    <section class="ouverture" aria-labelledby="titre">
+      <div class="ouverture-titre">
+        <p class="mention" data-entree>Pour restaurateurs, enseignes et agents</p>
+        <h1 id="titre" data-entree>Avant de signer un bail, testez l'adresse.</h1>
+      </div>
+      <p class="chapeau" data-entree>Une note sur 10 qui compare l'adresse à toute la ville&nbsp;: passage, concurrence, habitants.</p>
+      <div class="ouverture-action" data-entree>
+        <form class="lanceur" id="lanceur" autocomplete="off">
+          <div class="lanceur-champ" id="lanceur-champ">
+            <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+            <label class="visuellement-cache" for="lanceur-texte">Adresse ou ville</label>
+            <input id="lanceur-texte" type="text" spellcheck="false" name="recherche" placeholder="12 rue du Sauvage, Mulhouse…"
+                   role="combobox" aria-expanded="false" aria-controls="lanceur-liste" aria-autocomplete="list" aria-describedby="lanceur-etat">
+            <span class="lanceur-exemple" id="lanceur-exemple" aria-hidden="true"></span>
+            <ul class="recherche-liste" id="lanceur-liste" role="listbox" hidden></ul>
+          </div>
+          <button type="submit" class="bouton-encre" id="lanceur-bouton"><span id="lanceur-bouton-texte">Tester une adresse</span></button>
+          <p class="lanceur-etat" id="lanceur-etat" aria-live="polite"></p>
+        </form>
+        <p class="suite" id="suite"><a href="#carte-demo" id="suite-lien">Ou cliquez sur la carte de Mulhouse</a></p>
+      </div>
+
+      <!-- La planche : une vraie carte de Mulhouse, cadrée comme une planche d'atlas, sur laquelle on peut cliquer. -->
+      <figure class="planche" data-entree>
+        <div class="planche-bandeau" aria-hidden="true">
+          <span class="planche-titre">Mulhouse</span>
+          <span class="planche-sous">Restaurant de passage, 300&nbsp;m autour de chaque point</span>
+          <span class="planche-coordonnees" id="planche-coordonnees"></span>
+        </div>
+        <div class="planche-carte">
+          <div id="carte-demo" role="region" aria-label="Carte de Mulhouse : cliquez sur un endroit pour obtenir sa note"></div>
+          <p class="planche-aide" id="planche-aide"><i class="ph ph-cursor-click" aria-hidden="true"></i>Cliquez sur la carte pour tester un endroit</p>
+          <div class="demo-fiche" id="fiche-demo" aria-live="polite" hidden>
+            <p class="demo-lieu" id="fiche-lieu"></p>
+            <p class="demo-note"><strong id="fiche-note"></strong><span class="demo-sur">/10</span><span class="demo-mot" id="fiche-mot"></span></p>
+            <p class="demo-detail" id="fiche-detail"></p>
+            <button type="button" class="demo-ouvrir" id="fiche-ouvrir">Ouvrir cette adresse<i class="ph ph-arrow-right" aria-hidden="true"></i></button>
+          </div>
+        </div>
+        <figcaption class="planche-legende">
+          <span class="legende-entete">Note sur 10</span>
+          <span><b class="pastille-mini" data-niveau="4"></b>9 et plus</span>
+          <span><b class="pastille-mini" data-niveau="3"></b>7 à 9</span>
+          <span><b class="pastille-mini" data-niveau="2"></b>4 à 7</span>
+          <span><b class="pastille-mini" data-niveau="1"></b>moins de 4</span>
+          <span class="legende-zones" hidden><b class="degrade-zones"></b>Plus foncé : meilleur quartier</span>
+          <span class="legende-resto"><b class="point-resto"></b>Restaurants et cafés existants</span>
+        </figcaption>
+      </figure>
+    </section>
+
+    <!-- Sur le terrain : deux vraies rues de Mulhouse, avec la note que Terroir leur donne. -->
+    <section class="terrain" id="terrain" aria-labelledby="terrain-titre">
+      <div class="terrain-tete" data-revele>
+        <h2 id="terrain-titre">Une rue animée se voit dans la note.</h2>
+        <p>Deux adresses de Mulhouse, notées pour un restaurant de passage.</p>
+      </div>
+      <div class="terrain-grille">
+        <figure class="photo photo-grande" data-revele>
+          <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Mulhouse%2C_Alsace%2C_Rue_du_Sauvage_%2832701038458%29.jpg/1280px-Mulhouse%2C_Alsace%2C_Rue_du_Sauvage_%2832701038458%29.jpg"
+               width="1280" height="768" loading="lazy" decoding="async"
+               alt="La rue du Sauvage à Mulhouse : rue piétonne avec des passants, des boutiques et des terrasses, le clocher du temple Saint-Étienne au fond.">
+          <figcaption>
+            <span class="photo-lieu">12 rue du Sauvage</span>
+            <span class="photo-note">9,7<small>/10</small></span>
+            <span class="photo-detail">144 commerces et 11 arrêts de tram ou de bus à moins de 300&nbsp;m.</span>
+            <a class="photo-credit" href="https://commons.wikimedia.org/wiki/File:Mulhouse,_Alsace,_Rue_du_Sauvage_(32701038458).jpg" target="_blank" rel="noopener">Photo Jorge Franganillo, CC BY 2.0</a>
+          </figcaption>
+        </figure>
+        <figure class="photo photo-petite" data-revele>
+          <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/2/2c/Place_de_la_R%C3%A9union%2C_Mulhouse%2C_2026.jpg/1280px-Place_de_la_R%C3%A9union%2C_Mulhouse%2C_2026.jpg"
+               width="1280" height="731" loading="lazy" decoding="async"
+               alt="La place de la Réunion à Mulhouse : façades peintes et terrasses de café sous de grands parasols.">
+          <figcaption>
+            <span class="photo-lieu">Place de la Réunion</span>
+            <span class="photo-note">9,5<small>/10</small></span>
+            <span class="photo-detail">245 commerces autour, mais un restaurant déjà à 16&nbsp;m.</span>
+            <a class="photo-credit" href="https://commons.wikimedia.org/wiki/File:Place_de_la_R%C3%A9union,_Mulhouse,_2026.jpg" target="_blank" rel="noopener">Photo Antimuonium, CC BY-SA 4.0</a>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Grille bento à aperçus animés (d'après « Bento Grid » de Shadcnblocks et « Glowing Effect », 21st.dev). -->
+    <section class="methode" id="methode" aria-labelledby="methode-titre">
+      <div class="methode-tete" data-revele>
+        <h2 id="methode-titre">Comment ça marche</h2>
+        <p>Quatre gestes, dans l'ordre où vous les ferez.</p>
+      </div>
+      <div class="bento">
+        <article class="tuile tuile-large lueur" data-revele data-scene="carte">
+          <div class="tuile-visuel mini-carte" aria-hidden="true">
+            <svg class="mini-rues" viewBox="0 0 640 260" preserveAspectRatio="xMidYMid slice">
+              <path d="M-20 70 C 160 40, 300 120, 660 60"/><path d="M-20 190 C 200 210, 380 150, 660 205"/>
+              <path d="M150 -20 C 170 90, 120 170, 160 280"/><path d="M430 -20 C 400 80, 470 170, 440 280"/>
+              <path class="fine" d="M-20 130 L 660 120"/><path class="fine" d="M290 -20 L 310 280"/><path class="fine" d="M560 -20 L 520 280"/>
+            </svg>
+            <span class="mini-resto" style="--x:21%;--y:30%"></span><span class="mini-resto" style="--x:27%;--y:52%"></span>
+            <span class="mini-resto" style="--x:44%;--y:44%"></span><span class="mini-resto" style="--x:47%;--y:58%"></span>
+            <span class="mini-resto" style="--x:63%;--y:36%"></span><span class="mini-resto" style="--x:71%;--y:62%"></span>
+            <span class="mini-resto" style="--x:86%;--y:48%"></span><span class="mini-resto" style="--x:12%;--y:74%"></span>
+            <span class="pastille pastille-essai mini-pin" data-niveau="4" style="--x:52%;--y:47%">9,7</span>
+            <span class="pastille pastille-essai mini-pin" data-niveau="2" style="--x:24%;--y:70%">5,8</span>
+            <span class="pastille pastille-essai mini-pin" data-niveau="3" style="--x:79%;--y:28%">8,0</span>
+            <span class="pastille pastille-essai mini-pin" data-niveau="1" style="--x:13%;--y:24%">2,7</span>
+            <i class="ph-fill ph-cursor mini-curseur"></i>
+          </div>
+          <div class="tuile-texte">
+            <span class="tuile-num">1</span>
+            <h3>Cliquez n'importe où, chaque point reçoit sa note</h3>
+            <p>La note sur 10 compare l'endroit à tous les autres emplacements de la ville. Les points restent sur la carte : vous voyez d'un coup d'œil où ça vaut le coup.</p>
+          </div>
+        </article>
+
+        <article class="tuile lueur" data-revele data-scene="recherche">
+          <div class="tuile-visuel mini-recherche" aria-hidden="true">
+            <span class="mini-champ"><i class="ph ph-map-pin"></i><span class="mini-frappe">12 rue du Sauvage, Mulhouse</span></span>
+            <span class="mini-resultat">
+              <span class="mini-anneau" style="--p:97"><span>9,7</span></span>
+              <span><strong>Très bon emplacement</strong>meilleur que 97&nbsp;% des emplacements de Mulhouse</span>
+            </span>
+          </div>
+          <div class="tuile-texte">
+            <span class="tuile-num">2</span>
+            <h3>Tapez l'adresse du local</h3>
+            <p>Le verdict arrive en quelques secondes, avec ce qui joue pour et contre en phrases simples.</p>
+          </div>
+        </article>
+
+        <article class="tuile lueur" data-revele data-scene="locaux">
+          <div class="tuile-visuel mini-carte mini-locaux" aria-hidden="true">
+            <svg class="mini-rues" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice">
+              <path d="M-10 60 C 90 40, 200 90, 330 50"/><path d="M-10 160 C 120 170, 210 120, 330 150"/><path class="fine" d="M120 -10 L 150 210"/><path class="fine" d="M250 -10 L 230 210"/>
+            </svg>
+            <span class="mini-local" style="--x:22%;--y:34%"></span><span class="mini-local" style="--x:58%;--y:58%"></span>
+            <span class="mini-local" style="--x:80%;--y:28%"></span><span class="mini-local" style="--x:38%;--y:78%"></span>
+            <span class="mini-bulle" style="--x:58%;--y:58%"><strong>Ancien restaurant</strong>fermé il y a 8 mois, sans repreneur</span>
+          </div>
+          <div class="tuile-texte">
+            <span class="tuile-num">3</span>
+            <h3>Repérez les locaux libres</h3>
+            <p>Restaurants fermés sans repreneur et commerces signalés vides, notés comme le reste. À vérifier sur place.</p>
+          </div>
+        </article>
+
+        <article class="tuile tuile-large lueur" data-revele data-scene="classement">
+          <div class="tuile-visuel mini-classement" aria-hidden="true">
+            <span class="mini-titre">Exemple à Mulhouse, restaurant de passage</span>
+            <ol>
+              <li style="--p:97%"><span class="mini-rang">1</span><span class="mini-adresse">12 rue du Sauvage</span><span class="mini-barre"><span></span></span><span class="mini-note">9,7</span><i class="ph-fill ph-bookmark-simple"></i></li>
+              <li style="--p:95%"><span class="mini-rang">2</span><span class="mini-adresse">Place de la Réunion</span><span class="mini-barre"><span></span></span><span class="mini-note">9,5</span><i class="ph-fill ph-bookmark-simple"></i></li>
+              <li style="--p:94%"><span class="mini-rang">3</span><span class="mini-adresse">Rue du Runtz</span><span class="mini-barre"><span></span></span><span class="mini-note">9,4</span><i class="ph ph-bookmark-simple"></i></li>
+              <li style="--p:80%"><span class="mini-rang">4</span><span class="mini-adresse">35 avenue DMC</span><span class="mini-barre"><span></span></span><span class="mini-note">8,0</span><i class="ph ph-bookmark-simple"></i></li>
+            </ol>
+          </div>
+          <div class="tuile-texte">
+            <span class="tuile-num">4</span>
+            <h3>Comparez, gardez, partagez</h3>
+            <p>Classez vos adresses, notez vos visites, ajoutez vos restaurants existants pour voir ce qu'un nouveau site leur prendrait, puis envoyez le lien à votre associé.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Preuve : le seul bloc bordeaux de la page, avec la vraie répartition des 296 ouvertures. -->
+    <section class="preuve" id="preuve" aria-labelledby="preuve-titre">
+      <div class="preuve-texte" data-revele>
+        <h2 id="preuve-titre">Vérifiée sur 296 vraies ouvertures.</h2>
+        <p>Restaurants ouverts entre 2022 et 2025 à Mulhouse, Colmar et Strasbourg. Chaque ville a été notée par un modèle qui ne l'avait jamais vue.</p>
+        <p class="preuve-chiffre"><strong>47&nbsp;%</strong> de ces ouvertures se trouvaient dans les 30&nbsp;% d'emplacements les mieux notés de leur ville (de 40&nbsp;% à Strasbourg à 61&nbsp;% à Colmar). Le hasard en placerait 30&nbsp;%.</p>
+      </div>
+      <figure class="graphe" data-revele>
+        <div class="graphe-zone" role="img" aria-label="Part des 296 ouvertures par tranche de note sur 10 : de 0 à 1, 3 % ; de 1 à 2, 4 % ; de 2 à 3, 7 % ; de 3 à 4, 8 % ; de 4 à 5, 8 % ; de 5 à 6, 12 % ; de 6 à 7, 12 % ; de 7 à 8, 17 % ; de 8 à 9, 17 % ; de 9 à 10, 12 %. Au hasard, chaque tranche en aurait 10 %.">
+          <div class="graphe-barres">
+          <span class="barre" style="--h:15%" title="Note de 0 à 1 : 9 ouvertures (3,0 %)"><span class="barre-valeur">3&nbsp;%</span></span>
+          <span class="barre" style="--h:18.5%" title="Note de 1 à 2 : 11 ouvertures (3,7 %)"></span>
+          <span class="barre" style="--h:35.5%" title="Note de 2 à 3 : 21 ouvertures (7,1 %)"></span>
+          <span class="barre" style="--h:39%" title="Note de 3 à 4 : 23 ouvertures (7,8 %)"></span>
+          <span class="barre" style="--h:39%" title="Note de 4 à 5 : 23 ouvertures (7,8 %)"></span>
+          <span class="barre" style="--h:61%" title="Note de 5 à 6 : 36 ouvertures (12,2 %)"></span>
+          <span class="barre" style="--h:59%" title="Note de 6 à 7 : 35 ouvertures (11,8 %)"></span>
+          <span class="barre haute" style="--h:86%" title="Note de 7 à 8 : 51 ouvertures (17,2 %)"><span class="barre-valeur">17&nbsp;%</span></span>
+          <span class="barre haute" style="--h:86%" title="Note de 8 à 9 : 51 ouvertures (17,2 %)"><span class="barre-valeur">17&nbsp;%</span></span>
+          <span class="barre haute" style="--h:61%" title="Note de 9 à 10 : 36 ouvertures (12,2 %)"><span class="barre-valeur">12&nbsp;%</span></span>
+          </div>
+          <span class="graphe-hasard" style="--h:50%"><span>Au hasard : 10&nbsp;% par tranche</span></span>
+        </div>
+        <div class="graphe-axe" aria-hidden="true"><span>0-1</span><span>1-2</span><span>2-3</span><span>3-4</span><span>4-5</span><span>5-6</span><span>6-7</span><span>7-8</span><span>8-9</span><span>9-10</span></div>
+        <figcaption>Part des 296 ouvertures selon la note de leur emplacement, de 0 à 10. Les trois tranches les mieux notées en réunissent 47&nbsp;%.</figcaption>
+      </figure>
+    </section>
+
+    <section class="projets" id="projets" aria-labelledby="projets-titre" hidden>
+      <h2 id="projets-titre">Mes recherches</h2>
+      <ul class="projets-liste" id="projets-liste"></ul>
+    </section>
+
+    <section class="questions" id="questions" aria-labelledby="questions-titre">
+      <h2 id="questions-titre" data-revele>Avant de vous fier à la note</h2>
+      <div class="questions-grille">
+        <div class="question" data-revele>
+          <h3>Que veut dire la note sur 10&nbsp;?</h3>
+          <p>C'est le rang de l'adresse dans sa ville. 9,4 veut dire que l'endroit fait mieux que 94&nbsp;% des emplacements de la commune. Ce n'est pas une prévision de chiffre d'affaires.</p>
+        </div>
+        <div class="question" data-revele>
+          <h3>Comment est-elle calculée&nbsp;?</h3>
+          <p>Restaurant de passage : commerces, bureaux, écoles et arrêts à moins de 300&nbsp;m. Restaurant de quartier : habitants pour qui vous seriez le restaurant le plus proche.</p>
+        </div>
+        <div class="question" data-revele>
+          <h3>Les « locaux libres » sont-ils à louer&nbsp;?</h3>
+          <p>Pas forcément. Ce sont des restaurants fermés depuis moins de deux ans sans repreneur connu, et des commerces signalés vides. Vérifiez toujours sur place.</p>
+        </div>
+        <div class="question" data-revele>
+          <h3>D'où viennent les données&nbsp;?</h3>
+          <p>De sources publiques : OpenStreetMap pour les restaurants, commerces et arrêts, l'Insee pour les habitants, le registre SIRENE pour les entreprises, l'IGN pour les adresses.</p>
+        </div>
+        <div class="question" data-revele>
+          <h3>Quelles villes&nbsp;?</h3>
+          <p>Toute commune de France métropolitaine. La première ouverture d'une ville rassemble ses données et prend une à trois minutes ; ensuite, quelques secondes.</p>
+        </div>
+        <div class="question" data-revele>
+          <h3>Faut-il un compte&nbsp;?</h3>
+          <p>Non. Chaque recherche est enregistrée sur le serveur et ce navigateur garde son lien. Copiez-le pour l'ouvrir ailleurs ou la partager.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pied-accueil">
+    <div class="pied-marque">
+      <span class="marque" translate="no">Terroir</span>
+      <p>Une note sur 10 pour chaque adresse, avant de signer un bail.</p>
+      <a class="bouton-encre" href="#lanceur">Tester une adresse</a>
+    </div>
+    <div class="pied-sources">
+      <h2>Sources</h2>
+      <ul>
+        <li>Restaurants, commerces et arrêts : © contributeurs OpenStreetMap (ODbL)</li>
+        <li>Habitants : Insee, Filosofi 2021, carreaux de 200&nbsp;m</li>
+        <li>Ouvertures et fermetures : registre SIRENE</li>
+        <li>Adresses : IGN Géoplateforme</li>
+        <li>Photos : Jorge Franganillo (CC BY 2.0) et Antimuonium (CC BY-SA 4.0), via Wikimedia Commons</li>
+      </ul>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/motion@11.18.2/dist/motion.js"></script>
+  <script src="mouvement.js?v=15"></script>
+  <script src="fond.js?v=23"></script>
+  <script src="accueil.js?v=20"></script>
+</body>
+</html>

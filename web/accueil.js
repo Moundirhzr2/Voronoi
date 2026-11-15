@@ -1,0 +1,397 @@
+// Accueil : chercher une adresse ou une ville, tester Mulhouse directement sur la carte, retrouver ses recherches.
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const champ = $("lanceur-texte"), liste = $("lanceur-liste"), boite = $("lanceur-champ");
+let propositions = [], texteCherche = "", actif = -1, minuterie;
+const sur10 = (p) => Math.min(9.9, p / 10).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const MOTS = { 4: "Très bon emplacement", 3: "Bon emplacement", 2: "Emplacement moyen", 1: "Emplacement faible" };
+
+/* ---------- Recherche : une adresse ou une ville, dans le même champ ---------- */
+
+// Géoplateforme de l'IGN : adresses, rues et communes dans les mêmes résultats.
+async function chercher(texte) {
+  const r = await lireJson(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(texte)}&limit=6&autocomplete=1`);
+  return (r.features || []).map((f) => {
+    const p = f.properties, ville = p.type === "municipality";
+    return { libelle: ville ? `${p.city} (${p.citycode.slice(0, 2)})` : p.label, ville, commune: p.citycode, nomVille: p.city,
+      lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] };
+  });
+}
+
+function fermer() {
+  liste.hidden = true;
+  champ.setAttribute("aria-expanded", "false");
+  champ.removeAttribute("aria-activedescendant");
+  actif = -1;
+}
+function montrer() {
+  liste.innerHTML = propositions.length
+    ? propositions.map((p, i) => `<li role="option" id="lp-${i}" data-i="${i}" aria-selected="${i === actif}"><span class="type">${p.ville ? "Ville" : "Adresse"}</span>${echapper(p.libelle)}</li>`).join("")
+    : `<li class="sans-resultat">Aucun résultat</li>`;
+  liste.hidden = false;
+  champ.setAttribute("aria-expanded", "true");
+  if (actif >= 0) champ.setAttribute("aria-activedescendant", `lp-${actif}`);
+}
+
+champ.addEventListener("input", () => {
+  boite.classList.toggle("rempli", champ.value.length > 0);
+  $("lanceur-etat").textContent = "";
+  clearTimeout(minuterie);
+  const texte = champ.value.trim();
+  if (texte.length < 2) { fermer(); return; }
+  minuterie = setTimeout(async () => {
+    try {
+      const trouvees = await chercher(texte);
+      if (champ.value.trim() !== texte) return;
+      propositions = trouvees; texteCherche = texte;
+      actif = propositions.length ? 0 : -1;
+      montrer();
+    } catch { fermer(); }
+  }, 200);
+});
+champ.addEventListener("keydown", (e) => {
+  if (liste.hidden || !propositions.length) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    actif = (actif + (e.key === "ArrowDown" ? 1 : -1) + propositions.length) % propositions.length;
+    montrer();
+  } else if (e.key === "Escape") fermer();
+});
+champ.addEventListener("blur", () => setTimeout(fermer, 120));
+liste.addEventListener("mousedown", (e) => {
+  const option = e.target.closest("[data-i]");
+  if (option) { e.preventDefault(); lancer(propositions[Number(option.dataset.i)]); }
+});
+
+$("lanceur").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const texte = champ.value.trim();
+  if (!texte) { $("lanceur-etat").textContent = "Tapez l'adresse d'un local ou le nom d'une commune."; champ.focus(); return; }
+  // Entrée sans choisir dans la liste : on prend la première proposition.
+  if (texteCherche !== texte) {
+    clearTimeout(minuterie);
+    try { propositions = await chercher(texte); texteCherche = texte; actif = 0; } catch { propositions = []; }
+  }
+  const choix = propositions[Math.max(0, actif)];
+  if (!choix) { $("lanceur-etat").textContent = "Rien trouvé pour cette recherche. Vérifiez l'orthographe."; return; }
+  lancer(choix);
+});
+
+// Une adresse s'ouvre sur la carte et y est testée tout de suite ; une ville s'ouvre en entier.
+async function lancer(choix) {
+  fermer();
+  champ.value = choix.libelle;
+  boite.classList.add("rempli");
+  const bouton = $("lanceur-bouton");
+  bouton.disabled = true;
+  $("lanceur-bouton-texte").textContent = "Ouverture…";
+  try {
+    const projet = await creerProjet(choix.commune, `Recherche ${choix.nomVille}`);
+    const point = choix.ville ? "" : `#point=${choix.lat},${choix.lon},${encodeURIComponent(choix.libelle.slice(0, 200))}`;
+    location.href = `app.html?projet=${projet.id}&vue=carte${point}`;
+  } catch (erreur) {
+    bouton.disabled = false;
+    $("lanceur-bouton-texte").textContent = "Tester une adresse";
+    $("lanceur-etat").textContent = `La recherche n'a pas pu être créée : ${erreur.message}`;
+  }
+}
+// Retour arrière depuis la carte : la page revient du cache, le bouton doit être rendu.
+addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;
+  $("lanceur-bouton").disabled = false;
+  $("lanceur-bouton-texte").textContent = "Tester une adresse";
+  $("fiche-ouvrir").disabled = false;
+});
+
+// Exemples qui défilent dans le champ vide (d'après « Placeholders And Vanish Input », 21st.dev) :
+// un seul tour, et rien ne bouge tant que le champ a le focus.
+const EXEMPLES = ["12 rue du Sauvage, Mulhouse", "Place Kléber, Strasbourg", "Grand'Rue, Colmar", "Colmar", "Place de la Réunion, Mulhouse"];
+let indexExemple = -1, tours = 0;
+function changerExemple() {
+  const el = $("lanceur-exemple");
+  indexExemple = (indexExemple + 1) % EXEMPLES.length;
+  const texte = EXEMPLES[indexExemple];
+  if (!el.textContent) { el.textContent = texte; return; }
+  M.animate(el, { opacity: [1, 0], transform: ["translateY(0px)", "translateY(-12px)"] }, { duration: 0.22, ease: "easeIn" }).finished.then(() => {
+    el.textContent = texte;
+    M.animate(el, { opacity: [0, 1], transform: ["translateY(10px)", "translateY(0px)"] }, { duration: 0.4, ease: SORTIE });
+  });
+}
+if (!calme) {
+  champ.placeholder = "";
+  changerExemple();
+  setInterval(() => {
+    if (champ.value || document.activeElement === champ || document.visibilityState !== "visible") return;
+    if (tours >= EXEMPLES.length) return;
+    tours++;
+    changerExemple();
+  }, 3000);
+}
+
+/* ---------- La planche : Mulhouse, de vraies notes, et chaque clic en donne une nouvelle ---------- */
+
+const DEMO = { code: "68224", nom: "Mulhouse" };
+let carteDemo = null, ficheCourante = null;
+const coordonnee = (v, plus, moins) => `${Math.abs(v).toLocaleString("fr-FR", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}° ${v >= 0 ? plus : moins}`;
+const evaluerDemo = (points) => envoyerJson(`/api/villes/${DEMO.code}/evaluer`, "POST", { points, concept: "passage", rayon: 1000, reseau: [] });
+
+function poserPastille(point, delai = 0) {
+  const el = document.createElement("span");
+  el.className = "pastille pastille-essai";
+  el.setAttribute("aria-hidden", "true");
+  if (point.percentile != null) noter(el, point.percentile);
+  reperer(carteDemo, el, [point.lon, point.lat]);
+  eclore(el, delai);
+  return el;
+}
+function noter(el, percentile) {
+  el.dataset.niveau = verdict(percentile).niveau;
+  el.textContent = sur10(percentile);
+}
+
+function cercle(lat, lon, rayon) {
+  const dLat = rayon / 111320, dLon = rayon / (111320 * Math.cos((lat * Math.PI) / 180));
+  return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [Array.from({ length: 65 }, (_, i) =>
+    [lon + dLon * Math.cos((i / 64) * 2 * Math.PI), lat + dLat * Math.sin((i / 64) * 2 * Math.PI)])] } };
+}
+
+function montrerFiche(point) {
+  ficheCourante = point;
+  const a = point.activite || {};
+  $("fiche-lieu").textContent = point.libelle || "Recherche de l'adresse…";
+  $("fiche-mot").textContent = MOTS[verdict(point.percentile).niveau];
+  $("fiche-detail").textContent = `${accord(a.commerce ?? 0, "commerce")} et ${accord(a.transport ?? 0, "arrêt")} de tram ou de bus à moins de 300 m.`
+    + (point.dans_commune === false ? ` Hors de ${DEMO.nom} : comparé quand même à la ville.` : "");
+  $("planche-coordonnees").textContent = `${coordonnee(point.lat, "N", "S")} · ${coordonnee(point.lon, "E", "O")}`;
+  const fiche = $("fiche-demo");
+  if (fiche.hidden) { fiche.hidden = false; rebondir(fiche, { echelle: 0.95, y: 14 }); }
+  compter($("fiche-note"), point.percentile, sur10, { duree: 0.9 });
+  source(carteDemo, "cellule", cercle(point.lat, point.lon, 300));
+}
+// L'adresse arrive après la note : on ne l'écrit que si la fiche montre toujours ce point.
+async function nommer(point) {
+  const libelle = await adresseProche(point.lat, point.lon);
+  point.libelle = libelle;
+  if (ficheCourante === point) $("fiche-lieu").textContent = libelle;
+}
+
+async function tester(lat, lon) {
+  $("planche-aide").classList.add("cache");
+  const el = poserPastille({ lat, lon });
+  try {
+    const [resultat] = (await evaluerDemo([{ lat, lon }])).points;
+    const point = { ...resultat, lat, lon };
+    noter(el, point.percentile);
+    montrerFiche(point);
+    nommer(point);
+  } catch (erreur) {
+    el.closest(".maplibregl-marker")?.remove();
+    $("fiche-detail").textContent = `La note n'a pas pu être calculée : ${erreur.message}`;
+  }
+}
+
+async function demonstration() {
+  carteDemo = new maplibregl.Map({ container: "carte-demo", style: STYLE_FOND, center: [7.3389, 47.7489], zoom: 13.6,
+    attributionControl: false, dragPan: false, scrollZoom: false, boxZoom: false, dragRotate: false, keyboard: false,
+    doubleClickZoom: false, touchZoomRotate: false, touchPitch: false, pitchWithRotate: false });
+  carteDemo.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
+  await new Promise((ok) => carteDemo.on("load", ok));
+  ajouterCouchesDonnees(carteDemo);
+  // Une seule teinte, des points plus fins et un cercle plus léger : la planche reste lisible sous les notes.
+  carteDemo.setPaintProperty("concurrents", "circle-color", "#2b1519");
+  carteDemo.setPaintProperty("concurrents", "circle-radius", 3.4);
+  carteDemo.setPaintProperty("concurrents", "circle-opacity", 0.72);
+  carteDemo.setPaintProperty("concurrents", "circle-stroke-width", 1);
+  carteDemo.setPaintProperty("cellule", "fill-opacity", 0.12);
+  // L'attribution reste accessible par son bouton, sans couvrir la carte au chargement.
+  carteDemo.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+  carteDemo.on("click", (e) => tester(e.lngLat.lat, e.lngLat.lng));
+  // Carte des notes en fond : les zones foncées sont celles où un restaurant de passage serait bien placé.
+  lireJson(`/api/villes/${DEMO.code}/notes?concept=passage`).then((r) => {
+    source(carteDemo, "notes", r.carreaux);
+    carteDemo.setPaintProperty("notes", "fill-opacity", 0.28); // un lavis : les pastilles restent la lecture principale
+    carteDemo.setLayoutProperty("notes", "visibility", "visible");
+    document.querySelector(".legende-zones").hidden = false;
+  }).catch(() => { /* décoratif : la planche reste lisible sans ce fond */ });
+  try {
+    const [ville, resultat] = await Promise.all([
+      lireJson(`/api/villes/${DEMO.code}`),
+      lireJson(`/api/villes/${DEMO.code}/recommandations?n=5&concept=passage&ecart=600`),
+    ]);
+    source(carteDemo, "concurrents", concurrentsGeojson(ville.concurrents, new Set(), ""));
+    const meilleur = { ...resultat.sites[0] };
+    // Sur grand écran, le meilleur coin un peu à gauche (la fiche occupe le coin droit) ;
+    // sur téléphone, au-dessus du centre (la fiche occupe le bas de la carte).
+    const large = matchMedia("(min-width: 900px)").matches;
+    carteDemo.jumpTo({ center: large ? [meilleur.lon + 0.008, meilleur.lat - 0.0008] : [meilleur.lon, meilleur.lat - 0.0024], zoom: large ? 14.5 : 14.2 });
+    poserPastille(meilleur, 250);
+    montrerFiche(meilleur);
+    nommer(meilleur);
+    // Quatre autres endroits autour, vraiment évalués : la carte montre ce que l'on obtient en cliquant.
+    const autour = [[0.0042, -0.0062], [-0.0034, 0.0056], [0.0058, 0.0072], [-0.0046, -0.0058]]
+      .map(([a, b]) => ({ lat: meilleur.lat + a, lon: meilleur.lon + b }));
+    evaluerDemo(autour).then((r) => r.points.forEach((p, i) => poserPastille({ ...p, ...autour[i] }, 700 + i * 220))).catch(() => {});
+  } catch {
+    $("planche-aide").textContent = "La carte de démonstration n'a pas pu charger ses données.";
+  }
+}
+
+// « Ouvrir cette adresse » : la même chose qu'une recherche, sur le point affiché.
+$("fiche-ouvrir").addEventListener("click", async () => {
+  if (!ficheCourante) return;
+  const bouton = $("fiche-ouvrir");
+  bouton.disabled = true;
+  try {
+    const projet = await creerProjet(DEMO.code, `Recherche ${DEMO.nom}`);
+    const { lat, lon, libelle } = ficheCourante;
+    const nom = libelle && !libelle.startsWith("Point ") ? libelle : "";
+    location.href = `app.html?projet=${projet.id}&vue=carte#point=${lat},${lon},${encodeURIComponent(nom.slice(0, 200))}`;
+  } catch (erreur) {
+    bouton.disabled = false;
+    $("fiche-detail").textContent = `La recherche n'a pas pu être créée : ${erreur.message}`;
+  }
+});
+$("suite-lien").addEventListener("click", (e) => {
+  if (e.currentTarget.getAttribute("href") !== "#carte-demo") return;
+  e.preventDefault();
+  $("carte-demo").scrollIntoView({ behavior: calme ? "auto" : "smooth", block: "center" });
+  if (!calme) M.animate($("planche-aide"), { transform: ["scale(1)", "scale(1.08)", "scale(1)"] }, { duration: 0.5, delay: 0.3 });
+});
+
+/* ---------- Mes recherches : affichées seulement si ce navigateur en garde ---------- */
+
+const date = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
+
+async function afficherProjets() {
+  const ids = mesProjets();
+  if (!ids.length) return;
+  const projets = await Promise.all(ids.map((id) => lireJson(`/api/projets/${encodeURIComponent(id)}`).catch((e) => {
+    if (e.statut === 404) retenirProjet(id, false);
+    return null;
+  })));
+  const presents = projets.filter(Boolean).sort((a, b) => b.modifie.localeCompare(a.modifie));
+  if (!presents.length) return;
+  $("projets").hidden = false;
+  $("lien-recherches").hidden = false;
+  $("projets-liste").innerHTML = presents.map((p) => {
+    const retenues = p.adresses.filter((a) => a.statut === "retenu").length;
+    return `<li class="projet" data-id="${echapper(p.id)}">
+      <a href="app.html?projet=${encodeURIComponent(p.id)}">
+        <span class="projet-nom">${echapper(p.nom)}</span>
+        <span class="projet-meta">${nombre.format(p.adresses.length)} adresse${p.adresses.length > 1 ? "s" : ""}${retenues ? `, ${retenues} retenue${retenues > 1 ? "s" : ""}` : ""}${p.reseau.length ? `, ${p.reseau.length} restaurant${p.reseau.length > 1 ? "s" : ""} à vous` : ""}</span>
+        <span class="projet-date">Modifiée le ${date.format(new Date(p.modifie))}</span>
+      </a>
+      <button type="button" class="bouton-icone" data-action="supprimer" aria-label="Supprimer la recherche ${echapper(p.nom)}"><i class="ph ph-trash" aria-hidden="true"></i></button>
+    </li>`;
+  }).join("");
+  // Raccourci dans l'ouverture : reprendre la dernière recherche plutôt que la démonstration.
+  const lien = $("suite-lien");
+  lien.href = `app.html?projet=${encodeURIComponent(presents[0].id)}`;
+  lien.textContent = `Reprendre « ${presents[0].nom} »`;
+}
+
+$("projets-liste").addEventListener("click", async (e) => {
+  const bouton = e.target.closest('[data-action="supprimer"]');
+  if (!bouton) return;
+  const ligne = bouton.closest(".projet");
+  const nom = ligne.querySelector(".projet-nom").textContent;
+  if (!confirm(`Supprimer définitivement « ${nom} » ? Ses adresses et ses notes seront perdues, y compris pour les personnes qui ont le lien.`)) return;
+  try {
+    await lireJson(`/api/projets/${encodeURIComponent(ligne.dataset.id)}`, { method: "DELETE" });
+    retenirProjet(ligne.dataset.id, false);
+    ligne.remove();
+    if (!$("projets-liste").children.length) {
+      $("projets").hidden = true;
+      $("lien-recherches").hidden = true;
+      $("suite-lien").href = "#carte-demo";
+      $("suite-lien").textContent = "Ou cliquez sur la carte de Mulhouse";
+    }
+  } catch (erreur) {
+    alert(`Suppression impossible : ${erreur.message}`);
+  }
+});
+
+/* ---------- Scènes de la grille « Comment ça marche » ---------- */
+
+const SCENES = {
+  // Le curseur va de point en point ; chaque clic fait éclore une note.
+  async carte(tuile) {
+    const curseur = tuile.querySelector(".mini-curseur");
+    for (const pin of tuile.querySelectorAll(".mini-pin")) {
+      await M.animate(curseur, { left: pin.style.getPropertyValue("--x"), top: pin.style.getPropertyValue("--y") }, { duration: 0.6, ease: SORTIE }).finished;
+      await M.animate(curseur, { transform: ["scale(1)", "scale(0.78)", "scale(1)"] }, { duration: 0.22 }).finished;
+      pin.classList.add("pose");
+      eclore(pin);
+    }
+    // Le curseur se range dans un coin pour ne pas cacher la dernière note.
+    M.animate(curseur, { left: "90%", top: "84%" }, { duration: 0.8, ease: SORTIE });
+  },
+  // L'adresse se tape lettre à lettre, puis le verdict rebondit.
+  recherche(tuile) {
+    const frappe = tuile.querySelector(".mini-frappe"), texte = frappe.textContent;
+    frappe.textContent = "";
+    let n = 0;
+    const lettre = setInterval(() => {
+      frappe.textContent = texte.slice(0, ++n);
+      if (n < texte.length) return;
+      clearInterval(lettre);
+      setTimeout(() => { tuile.classList.add("fini"); rebondir(tuile.querySelector(".mini-resultat"), { echelle: 0.9, y: 14 }); }, 250);
+    }, 55);
+  },
+  locaux(tuile) {
+    tuile.querySelectorAll(".mini-local").forEach((el, i) => eclore(el, 150 + i * 160));
+    eclore(tuile.querySelector(".mini-bulle"), 950);
+  },
+  classement(tuile) { entrer(tuile.querySelectorAll(".mini-classement li"), { pas: 0.09, y: 10, delai: 0.15 }); },
+};
+
+/* ---------- Mouvement : chaque animation raconte quelque chose ---------- */
+
+// En-tête : un filet apparaît dès que la page a défilé (observateur, pas d'écoute du défilement).
+new IntersectionObserver(([e]) => $("entete").classList.toggle("defile", !e.isIntersecting)).observe($("repere-haut"));
+document.querySelector(".entete-action").addEventListener("click", () => setTimeout(() => champ.focus({ preventScroll: true }), calme ? 0 : 450));
+
+entrer(".ouverture [data-entree]", { pas: 0.08, y: 16 });
+revelerAuDefilement();
+
+if (!calme) {
+  // Les tuiles jouent leur scène quand on les voit.
+  M.inView(".tuile[data-scene]", (x) => {
+    const tuile = x.target ?? x;
+    if (tuile.classList.contains("joue")) return;
+    tuile.classList.add("joue");
+    SCENES[tuile.dataset.scene]?.(tuile);
+  }, { amount: 0.5 });
+  // Le graphique se construit tranche par tranche : on lit la répartition dans l'ordre des notes.
+  M.inView(".graphe", (x) => {
+    const graphe = x.target ?? x;
+    graphe.classList.add("joue");
+    M.animate(graphe.querySelectorAll(".barre"), { transform: ["scaleY(0)", "scaleY(1)"] }, { duration: 0.7, ease: SORTIE, delay: M.stagger(0.06, { startDelay: 0.1 }) });
+  }, { amount: 0.4 });
+}
+
+// Lueur au bord des tuiles (d'après « Glowing Effect », 21st.dev) : lectures d'abord, écritures ensuite.
+if (!calme && matchMedia("(hover: hover)").matches) {
+  let attente = false, px = 0, py = 0;
+  addEventListener("pointermove", (e) => {
+    px = e.clientX; py = e.clientY;
+    if (attente) return;
+    attente = true;
+    requestAnimationFrame(() => {
+      attente = false;
+      const tuiles = [...document.querySelectorAll(".lueur")];
+      const cadres = tuiles.map((el) => el.getBoundingClientRect());
+      tuiles.forEach((el, i) => {
+        const r = cadres[i];
+        const ecart = Math.hypot(Math.max(r.left - px, 0, px - r.right), Math.max(r.top - py, 0, py - r.bottom));
+        el.style.setProperty("--lx", `${px - r.left}px`);
+        el.style.setProperty("--ly", `${py - r.top}px`);
+        el.style.setProperty("--lo", Math.max(0, 1 - ecart / 80).toFixed(2));
+      });
+    });
+  }, { passive: true });
+}
+
+demonstration();
+afficherProjets();
