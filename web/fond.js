@@ -30,7 +30,7 @@ const vide = { type: "FeatureCollection", features: [] };
 async function lireJson(url, options) {
   const reponse = await fetch(url, options);
   if (reponse.status === 204) return null;
-  const corps = await reponse.json().catch(() => ({}));
+  const corps = await reponse.json().catch((erreur) => { if (reponse.ok) throw erreur; return {}; });
   if (!reponse.ok) throw Object.assign(new Error(corps.erreur || `Le serveur a répondu ${reponse.status}.`), { statut: reponse.status });
   return corps;
 }
@@ -40,7 +40,10 @@ const envoyerJson = (url, methode, donnees) =>
 /* Projets : enregistrés sur le serveur ; ce navigateur garde seulement la liste de leurs identifiants. */
 const CLE_PROJETS = "terroir.projets";
 function mesProjets() {
-  try { return JSON.parse(localStorage.getItem(CLE_PROJETS)) || []; } catch { return []; }
+  try {
+    const ids = JSON.parse(localStorage.getItem(CLE_PROJETS));
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string").slice(0, 50) : [];
+  } catch { return []; }
 }
 function retenirProjet(id, garder = true) {
   const ids = mesProjets().filter((x) => x !== id);

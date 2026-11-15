@@ -35,11 +35,13 @@ function revelerAuDefilement(racine = document) {
 }
 
 // Chiffre qui défile jusqu'à sa valeur ; le texte final est posé tel quel à la fin.
+const comptages = new WeakMap();
 function compter(el, valeur, format, { duree = 1.1, delai = 0 } = {}) {
   if (!el) return;
+  comptages.get(el)?.stop();
   if (calme) { el.textContent = format(valeur); return; }
   el.textContent = format(0);
-  M.animate(0, valeur, { duration: duree, delay: delai, ease: SORTIE, onUpdate: (v) => { el.textContent = format(v); } });
+  comptages.set(el, M.animate(0, valeur, { duration: duree, delay: delai, ease: SORTIE, onUpdate: (v) => { el.textContent = format(v); } }));
 }
 
 // Petit rebond d'apparition pour une carte ou une bulle.

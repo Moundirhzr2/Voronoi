@@ -3,7 +3,7 @@
 
 const $ = (id) => document.getElementById(id);
 const champ = $("lanceur-texte"), liste = $("lanceur-liste"), boite = $("lanceur-champ");
-let propositions = [], texteCherche = "", actif = -1, minuterie;
+let propositions = [], texteCherche = "", actif = -1, minuterie, numeroRecherche = 0;
 const sur10 = (p) => Math.min(9.9, p / 10).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const MOTS = { 4: "Très bon emplacement", 3: "Bon emplacement", 2: "Emplacement moyen", 1: "Emplacement faible" };
 
@@ -20,6 +20,8 @@ async function chercher(texte) {
 }
 
 function fermer() {
+  clearTimeout(minuterie);
+  numeroRecherche++;
   liste.hidden = true;
   champ.setAttribute("aria-expanded", "false");
   champ.removeAttribute("aria-activedescendant");
@@ -32,33 +34,39 @@ function montrer() {
   liste.hidden = false;
   champ.setAttribute("aria-expanded", "true");
   if (actif >= 0) champ.setAttribute("aria-activedescendant", `lp-${actif}`);
+  else champ.removeAttribute("aria-activedescendant");
 }
 
 champ.addEventListener("input", () => {
   boite.classList.toggle("rempli", champ.value.length > 0);
   $("lanceur-etat").textContent = "";
+  // Les recherches en cours sont invalidées sans fermer la liste : elle ne clignote pas pendant la frappe.
+  // Les propositions affichées restent celles de leur texte (texteCherche) : Entrée relance si le texte a changé.
   clearTimeout(minuterie);
+  const numero = ++numeroRecherche;
   const texte = champ.value.trim();
-  if (texte.length < 2) { fermer(); return; }
+  if (texte.length < 2) { fermer(); propositions = []; texteCherche = ""; return; }
   minuterie = setTimeout(async () => {
     try {
       const trouvees = await chercher(texte);
-      if (champ.value.trim() !== texte) return;
+      if (numero !== numeroRecherche || champ.value.trim() !== texte) return;
       propositions = trouvees; texteCherche = texte;
       actif = propositions.length ? 0 : -1;
       montrer();
-    } catch { fermer(); }
+    } catch { if (numero === numeroRecherche) fermer(); }
   }, 200);
 });
 champ.addEventListener("keydown", (e) => {
-  if (liste.hidden || !propositions.length) return;
+  if (e.key === "Escape") { e.preventDefault(); fermer(); return; }
+  if (liste.hidden) return;
+  if (!propositions.length) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     actif = (actif + (e.key === "ArrowDown" ? 1 : -1) + propositions.length) % propositions.length;
     montrer();
-  } else if (e.key === "Escape") fermer();
+  }
 });
-champ.addEventListener("blur", () => setTimeout(fermer, 120));
+champ.addEventListener("blur", () => { const selection = actif; fermer(); actif = selection; });
 liste.addEventListener("mousedown", (e) => {
   const option = e.target.closest("[data-i]");
   if (option) { e.preventDefault(); lancer(propositions[Number(option.dataset.i)]); }
@@ -66,12 +74,21 @@ liste.addEventListener("mousedown", (e) => {
 
 $("lanceur").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if ($("lanceur-bouton").disabled) return;
+  clearTimeout(minuterie);
+  const numero = ++numeroRecherche;
   const texte = champ.value.trim();
   if (!texte) { $("lanceur-etat").textContent = "Tapez l'adresse d'un local ou le nom d'une commune."; champ.focus(); return; }
   // Entrée sans choisir dans la liste : on prend la première proposition.
   if (texteCherche !== texte) {
-    clearTimeout(minuterie);
-    try { propositions = await chercher(texte); texteCherche = texte; actif = 0; } catch { propositions = []; }
+    try {
+      const trouvees = await chercher(texte);
+      if (numero !== numeroRecherche || champ.value.trim() !== texte) return;
+      propositions = trouvees; texteCherche = texte; actif = 0;
+    } catch {
+      if (numero !== numeroRecherche) return;
+      propositions = [];
+    }
   }
   const choix = propositions[Math.max(0, actif)];
   if (!choix) { $("lanceur-etat").textContent = "Rien trouvé pour cette recherche. Vérifiez l'orthographe."; return; }
@@ -80,11 +97,13 @@ $("lanceur").addEventListener("submit", async (e) => {
 
 // Une adresse s'ouvre sur la carte et y est testée tout de suite ; une ville s'ouvre en entier.
 async function lancer(choix) {
+  if (!choix || $("lanceur-bouton").disabled) return;
   fermer();
   champ.value = choix.libelle;
   boite.classList.add("rempli");
   const bouton = $("lanceur-bouton");
   bouton.disabled = true;
+  champ.disabled = true;
   $("lanceur-bouton-texte").textContent = "Ouverture…";
   try {
     const projet = await creerProjet(choix.commune, `Recherche ${choix.nomVille}`);
@@ -92,6 +111,7 @@ async function lancer(choix) {
     location.href = `app.html?projet=${projet.id}&vue=carte${point}`;
   } catch (erreur) {
     bouton.disabled = false;
+    champ.disabled = false;
     $("lanceur-bouton-texte").textContent = "Tester une adresse";
     $("lanceur-etat").textContent = `La recherche n'a pas pu être créée : ${erreur.message}`;
   }
@@ -100,6 +120,7 @@ async function lancer(choix) {
 addEventListener("pageshow", (e) => {
   if (!e.persisted) return;
   $("lanceur-bouton").disabled = false;
+  champ.disabled = false;
   $("lanceur-bouton-texte").textContent = "Tester une adresse";
   $("fiche-ouvrir").disabled = false;
 });
@@ -121,18 +142,19 @@ function changerExemple() {
 if (!calme) {
   champ.placeholder = "";
   changerExemple();
-  setInterval(() => {
+  const exemples = setInterval(() => {
     if (champ.value || document.activeElement === champ || document.visibilityState !== "visible") return;
     if (tours >= EXEMPLES.length) return;
     tours++;
     changerExemple();
+    if (tours >= EXEMPLES.length) clearInterval(exemples);
   }, 3000);
 }
 
 /* ---------- La planche : Mulhouse, de vraies notes, et chaque clic en donne une nouvelle ---------- */
 
 const DEMO = { code: "68224", nom: "Mulhouse" };
-let carteDemo = null, ficheCourante = null;
+let carteDemo = null, ficheCourante = null, numeroDemo = 0;
 const coordonnee = (v, plus, moins) => `${Math.abs(v).toLocaleString("fr-FR", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}° ${v >= 0 ? plus : moins}`;
 const evaluerDemo = (points) => envoyerJson(`/api/villes/${DEMO.code}/evaluer`, "POST", { points, concept: "passage", rayon: 1000, reseau: [] });
 
@@ -141,7 +163,7 @@ function poserPastille(point, delai = 0) {
   el.className = "pastille pastille-essai";
   el.setAttribute("aria-hidden", "true");
   if (point.percentile != null) noter(el, point.percentile);
-  reperer(carteDemo, el, [point.lon, point.lat]);
+  el.marqueur = reperer(carteDemo, el, [point.lon, point.lat]);
   eclore(el, delai);
   return el;
 }
@@ -177,17 +199,20 @@ async function nommer(point) {
 }
 
 async function tester(lat, lon) {
+  const numero = ++numeroDemo;
   $("planche-aide").classList.add("cache");
   const el = poserPastille({ lat, lon });
   try {
     const [resultat] = (await evaluerDemo([{ lat, lon }])).points;
     const point = { ...resultat, lat, lon };
     noter(el, point.percentile);
-    montrerFiche(point);
-    nommer(point);
+    if (numero === numeroDemo) { montrerFiche(point); nommer(point); }
   } catch (erreur) {
-    el.closest(".maplibregl-marker")?.remove();
-    $("fiche-detail").textContent = `La note n'a pas pu être calculée : ${erreur.message}`;
+    el.marqueur.remove();
+    if (numero === numeroDemo) {
+      $("planche-aide").classList.remove("cache");
+      $("planche-aide").textContent = `La note n'a pas pu être calculée : ${erreur.message}`;
+    }
   }
 }
 
@@ -220,14 +245,17 @@ async function demonstration() {
       lireJson(`/api/villes/${DEMO.code}/recommandations?n=5&concept=passage&ecart=600`),
     ]);
     source(carteDemo, "concurrents", concurrentsGeojson(ville.concurrents, new Set(), ""));
+    if (!resultat.sites.length) return;
     const meilleur = { ...resultat.sites[0] };
     // Sur grand écran, le meilleur coin un peu à gauche (la fiche occupe le coin droit) ;
     // sur téléphone, au-dessus du centre (la fiche occupe le bas de la carte).
     const large = matchMedia("(min-width: 900px)").matches;
-    carteDemo.jumpTo({ center: large ? [meilleur.lon + 0.008, meilleur.lat - 0.0008] : [meilleur.lon, meilleur.lat - 0.0024], zoom: large ? 14.5 : 14.2 });
     poserPastille(meilleur, 250);
-    montrerFiche(meilleur);
-    nommer(meilleur);
+    if (!numeroDemo) {
+      carteDemo.jumpTo({ center: large ? [meilleur.lon + 0.008, meilleur.lat - 0.0008] : [meilleur.lon, meilleur.lat - 0.0024], zoom: large ? 14.5 : 14.2 });
+      montrerFiche(meilleur);
+      nommer(meilleur);
+    }
     // Quatre autres endroits autour, vraiment évalués : la carte montre ce que l'on obtient en cliquant.
     const autour = [[0.0042, -0.0062], [-0.0034, 0.0056], [0.0058, 0.0072], [-0.0046, -0.0058]]
       .map(([a, b]) => ({ lat: meilleur.lat + a, lon: meilleur.lon + b }));
@@ -241,10 +269,12 @@ async function demonstration() {
 $("fiche-ouvrir").addEventListener("click", async () => {
   if (!ficheCourante) return;
   const bouton = $("fiche-ouvrir");
+  if (bouton.disabled) return;
+  const point = ficheCourante;
   bouton.disabled = true;
   try {
     const projet = await creerProjet(DEMO.code, `Recherche ${DEMO.nom}`);
-    const { lat, lon, libelle } = ficheCourante;
+    const { lat, lon, libelle } = point;
     const nom = libelle && !libelle.startsWith("Point ") ? libelle : "";
     location.href = `app.html?projet=${projet.id}&vue=carte#point=${lat},${lon},${encodeURIComponent(nom.slice(0, 200))}`;
   } catch (erreur) {
@@ -295,12 +325,20 @@ $("projets-liste").addEventListener("click", async (e) => {
   const bouton = e.target.closest('[data-action="supprimer"]');
   if (!bouton) return;
   const ligne = bouton.closest(".projet");
+  if (bouton.disabled) return;
   const nom = ligne.querySelector(".projet-nom").textContent;
   if (!confirm(`Supprimer définitivement « ${nom} » ? Ses adresses et ses notes seront perdues, y compris pour les personnes qui ont le lien.`)) return;
+  bouton.disabled = true;
   try {
     await lireJson(`/api/projets/${encodeURIComponent(ligne.dataset.id)}`, { method: "DELETE" });
     retenirProjet(ligne.dataset.id, false);
     ligne.remove();
+    const suivante = $("projets-liste").querySelector("a");
+    if (suivante) {
+      $("suite-lien").href = suivante.href;
+      $("suite-lien").textContent = `Reprendre « ${suivante.querySelector(".projet-nom").textContent} »`;
+      suivante.focus({ preventScroll: true });
+    }
     if (!$("projets-liste").children.length) {
       $("projets").hidden = true;
       $("lien-recherches").hidden = true;
@@ -309,7 +347,7 @@ $("projets-liste").addEventListener("click", async (e) => {
     }
   } catch (erreur) {
     alert(`Suppression impossible : ${erreur.message}`);
-  }
+  } finally { bouton.disabled = false; }
 });
 
 /* ---------- Scènes de la grille « Comment ça marche » ---------- */

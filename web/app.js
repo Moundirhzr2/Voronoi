@@ -5,6 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const mouvementReduit = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const mobile = () => matchMedia("(max-width: 899px)").matches;
+document.querySelectorAll(".panneau input, .panneau select, #partager, #recherche-texte").forEach((el) => { el.disabled = true; });
 
 const etat = {
   projet: null,
@@ -32,6 +33,7 @@ let marqueursAdresses = [], marqueursSuggestions = [];
 let essais = []; // points cliqués : chacun garde son repère et sa note sur la carte
 const bulle = new maplibregl.Popup({ closeButton: true, closeOnClick: false, maxWidth: "320px", offset: 18, anchor: "bottom", className: "bulle-eval" });
 bulle.on("close", () => {
+  if (mobile()) return; // Le résultat a seulement été déplacé dans le panneau.
   if (etat.selection?.genre === "point") effacerSelection();
   if (etat.focus && !mobile()) quitterFocus(); // sur téléphone la fiche vit dans le panneau : la bulle n'y sert pas
 });
@@ -118,20 +120,27 @@ function parametresAnalyse() {
 }
 
 async function evaluer(points) {
+  const ville = etat.projet.ville, parametres = parametresAnalyse();
   const resultats = [];
   for (let i = 0; i < points.length; i += 50) {
-    const r = await envoyerJson(`/api/villes/${etat.projet.ville}/evaluer`, "POST",
-      { points: points.slice(i, i + 50).map(({ lat, lon }) => ({ lat, lon })), ...parametresAnalyse() });
+    const r = await envoyerJson(`/api/villes/${ville}/evaluer`, "POST",
+      { points: points.slice(i, i + 50).map(({ lat, lon }) => ({ lat, lon })), ...parametres });
     resultats.push(...r.points);
   }
   return resultats;
 }
 
 // Un réglage change : tout ce qui dépend de la concurrence est recalculé.
-let minuterieAnalyse;
+let minuterieAnalyse, minuterieSuggestions;
 function reanalyser(immediat = false) {
   clearTimeout(minuterieAnalyse);
+  clearTimeout(minuterieSuggestions);
+  if (!etat.ville) return;
   etat.version++;
+  suggerer.numero = (suggerer.numero || 0) + 1;
+  numeroNotes++;
+  $("legende-notes").classList.remove("en-cours");
+  if (carte.getSource("notes")) source(carte, "notes", vide);
   minuterieAnalyse = setTimeout(() => {
     appliquerFond();
     evaluerAdresses();
@@ -143,10 +152,12 @@ function reanalyser(immediat = false) {
 
 /* ---------- Projet ---------- */
 
-let minuterieSauvegarde, sauvegardeEnCours = Promise.resolve(), nonEnregistre = false;
+let minuterieSauvegarde, sauvegardeEnCours = Promise.resolve(), nonEnregistre = false, numeroSauvegarde = 0;
 // Fermer l'onglet pendant l'enregistrement perdrait la dernière modification : on prévient.
 addEventListener("beforeunload", (e) => { if (nonEnregistre) e.preventDefault(); });
 function enregistrer() {
+  if (!etat.projet) return;
+  const numero = ++numeroSauvegarde;
   clearTimeout(minuterieSauvegarde);
   nonEnregistre = true;
   $("sauvegarde").textContent = "Modifications…";
@@ -158,9 +169,12 @@ function enregistrer() {
       try {
         const nouveau = await envoyerJson(`/api/projets/${id}`, "PUT", donnees);
         etat.projet.modifie = nouveau.modifie;
-        nonEnregistre = false;
-        $("sauvegarde").textContent = "Enregistré";
+        if (numero === numeroSauvegarde) {
+          nonEnregistre = false;
+          $("sauvegarde").textContent = "Enregistré";
+        }
       } catch (erreur) {
+        if (numero !== numeroSauvegarde) return;
         $("sauvegarde").textContent = "Non enregistré";
         afficherToast(`Enregistrement impossible : ${erreur.message}`, "Réessayer", enregistrer);
       }
@@ -189,6 +203,7 @@ async function ouvrirProjet() {
     return;
   }
   retenirProjet(etat.projet.id);
+  document.querySelectorAll(".panneau input, .panneau select, #partager").forEach((el) => { el.disabled = false; });
   etat.types = new Set(etat.projet.types);
   etat.projet.concept ||= "passage";
   document.querySelector(`input[name="concept"][value="${etat.projet.concept}"]`).checked = true;
@@ -204,17 +219,25 @@ async function ouvrirProjet() {
   afficherReseau();
   afficherAdresses();
   // Adresse tapée sur l'accueil : la carte s'y place tout de suite, même si la ville met du temps à charger.
-  const point = location.hash.match(/^#point=([-\d.]+),([-\d.]+),?(.*)$/);
+  let point = location.hash.match(/^#point=([-\d.]+),([-\d.]+),?(.*)$/);
+  if (point && (!Number.isFinite(Number(point[1])) || !Number.isFinite(Number(point[2])) || Math.abs(Number(point[1])) > 90 || Math.abs(Number(point[2])) > 180)) point = null;
   if (point) carte.jumpTo({ center: [Number(point[2]), Number(point[1])], zoom: 14.5 });
   await chargerVille(Boolean(point));
   const cible = location.hash.match(/^#adresse=(.+)$/)?.[1];
-  if (cible) { history.replaceState(null, "", location.pathname + location.search); selectionner("adresse", decodeURIComponent(cible), true); }
+  if (cible) {
+    history.replaceState(null, "", location.pathname + location.search);
+    let cle;
+    try { cle = decodeURIComponent(cible); } catch { /* fragment mal encodé : aucune adresse sélectionnée */ }
+    if (cle) selectionner("adresse", cle, true);
+  }
   // Puis on la teste, comme un clic sur la carte.
   if (point && etat.ville) {
     history.replaceState(null, "", location.pathname + location.search);
     const [lat, lon] = [Number(point[1]), Number(point[2])];
     centrer(lat, lon);
-    inspecter(lat, lon, decodeURIComponent(point[3]) || null);
+    let libelle = null;
+    try { libelle = decodeURIComponent(point[3]) || null; } catch { /* les coordonnées suffisent */ }
+    inspecter(lat, lon, libelle);
   }
 }
 
@@ -267,11 +290,12 @@ async function suivreChargement(code) {
       if (!chargementEnCours) return;
       if (r?.etapes?.length) {
         liste.hidden = false;
-        liste.innerHTML = r.etapes.map((e) => `<li data-etat="${e.etat}"><i class="ph ${ICONES_ETAPES[e.etat] || "ph-circle"}" aria-hidden="true"></i>${echapper(e.libelle)}<span class="visuellement-cache"> : ${ETATS_ETAPES[e.etat] || ""}</span></li>`).join("");
+        liste.innerHTML = r.etapes.map((e) => `<li data-etat="${echapper(e.etat)}"><i class="ph ${ICONES_ETAPES[e.etat] || "ph-circle"}" aria-hidden="true"></i>${echapper(e.libelle)}<span class="visuellement-cache"> : ${ETATS_ETAPES[e.etat] || ""}</span></li>`).join("");
         const n = r.etapes.filter((e) => e.etat === "fait").length;
         if (n !== faites) { faites = n; $("chargement-annonce").textContent = `${n} étape${n > 1 ? "s" : ""} terminée${n > 1 ? "s" : ""} sur ${r.etapes.length}.`; }
       }
     } catch { /* serveur sans suivi des étapes : la barre suffit */ }
+    if (!chargementEnCours) return;
     $("chargement-duree").textContent = `Depuis ${duree(performance.now() - debut)}`;
     await new Promise((ok) => setTimeout(ok, 1000));
   }
@@ -287,7 +311,7 @@ async function chargerVille(garderVue = false) {
     suivreChargement(etat.projet.ville);
     // Pendant l'attente, la carte se place déjà sur la commune plutôt que sur toute l'Europe.
     if (!garderVue) lireJson(`https://geo.api.gouv.fr/communes/${encodeURIComponent(etat.projet.ville)}?fields=centre`)
-      .then((c) => { if (!etat.ville && c?.centre?.coordinates) carte.jumpTo({ center: c.centre.coordinates, zoom: 12 }); })
+      .then((c) => { if (chargementEnCours && !etat.ville && c?.centre?.coordinates) carte.jumpTo({ center: c.centre.coordinates, zoom: 12 }); })
       .catch(() => { /* simple confort : la carte se cadrera à la fin du chargement */ });
   }, 1500);
   try {
@@ -300,12 +324,14 @@ async function chargerVille(garderVue = false) {
     montrerChargement("Cette ville n'a pas pu être chargée", `${erreur.message} Réessayez dans quelques minutes.`, true);
     $("ville-etat").className = "aide erreur";
     $("ville-etat").textContent = `Les données de cette ville n'ont pas pu être chargées : ${erreur.message}`;
+    $("suggestions").innerHTML = "";
     return;
   }
   const v = etat.ville;
+  champRecherche.disabled = false;
   $("ville-etat").textContent = `${v.nom} · ${nombre.format(v.residents_commune)} habitants · ${nombre.format(v.concurrents.length)} établissements de restauration`;
   construireFiltres(v);
-  $("legende-max").textContent = nombre.format(Math.max(...v.carreaux.features.map((f) => f.properties.habitants)));
+  $("legende-max").textContent = nombre.format(v.carreaux.features.reduce((max, f) => Math.max(max, f.properties.habitants), 0));
   const [s, o, n, e] = v.emprise;
   if (!garderVue) carte.fitBounds([[o, s], [e, n]], { padding: mobile() ? 24 : { top: 90, right: 40, bottom: 40, left: 40 }, duration: 0 });
   carteChargee.then(() => {
@@ -356,8 +382,8 @@ $("types").addEventListener("click", (e) => {
     p.setAttribute("aria-pressed", String(p.dataset.type ? etat.types.has(p.dataset.type) : etat.types.size === 0)));
   apresReglage();
 });
-$("cuisine").addEventListener("change", (e) => { etat.projet.cuisine = e.target.value; apresReglage(); });
-$("concept").addEventListener("change", (e) => { etat.projet.concept = e.target.value; apresReglage(); });
+$("cuisine").addEventListener("change", (e) => { if (etat.projet) { etat.projet.cuisine = e.target.value; apresReglage(); } });
+$("concept").addEventListener("change", (e) => { if (etat.projet) { etat.projet.concept = e.target.value; apresReglage(); } });
 for (const id of ["rayon", "ecart"]) {
   const curseur = $(id);
   curseur.addEventListener("input", (e) => {
@@ -372,7 +398,11 @@ function apresReglage(suggestionsSeules = false) {
   dessinerConcurrents();
   rafraichirFocus();
   enregistrer();
-  if (suggestionsSeules) { clearTimeout(minuterieAnalyse); minuterieAnalyse = setTimeout(suggerer, 300); }
+  if (suggestionsSeules) {
+    suggerer.numero = (suggerer.numero || 0) + 1;
+    clearTimeout(minuterieSuggestions);
+    minuterieSuggestions = setTimeout(suggerer, 300);
+  }
   else reanalyser();
 }
 
@@ -406,7 +436,7 @@ const ANCIENS = { convenience: "supérette", supermarket: "supermarché", clothe
   butcher: "boucherie", hairdresser: "salon de coiffure", shoes: "magasin de chaussures", florist: "fleuriste", books: "librairie",
   mobile_phone: "boutique de téléphonie", beauty: "institut de beauté", kiosk: "kiosque", optician: "opticien", pub: "pub", bar: "bar",
   video_games: "jeux vidéo", travel_agency: "agence de voyages", bank: "banque", tobacco: "bureau de tabac", jewelry: "bijouterie", electronics: "électronique", furniture: "magasin de meubles", cafe: "café", fast_food: "restauration rapide", restaurant: "restaurant", yes: "commerce", commerce: "commerce" };
-const quand = (d) => (d ? ` en ${moisAnnee.format(new Date(d))}` : "");
+const quand = (d) => (d && Number.isFinite(new Date(d).getTime()) ? ` en ${moisAnnee.format(new Date(d))}` : "");
 function histoireLocal(l) {
   const ancien = ANCIENS[l.ancien] || (l.ancien || "commerce").replace(/_/g, " ");
   if (l.source === "sirene") return `${ancien[0].toUpperCase()}${ancien.slice(1)} : fermeture déclarée${quand(l.depuis)}, sans repreneur (registre des entreprises).`;
@@ -421,6 +451,7 @@ function inspecterLocal(l) {
 
 // Chaque clic pose un nouveau repère qui reste sur la carte avec sa note : on compare plusieurs endroits d'un coup d'œil.
 async function inspecter(lat, lon, libelle, info) {
+  if (!etat.ville) return;
   const version = etat.version;
   $("astuce").hidden = true;
   const essai = { lat, lon, libelle: libelle || null, info: info || null, percentile: null };
@@ -429,25 +460,37 @@ async function inspecter(lat, lon, libelle, info) {
   essai.marqueur = reperer(carte, el, [lon, lat]);
   eclore(el);
   essais.push(essai);
+  const numero = essai.numero = 1;
   majComparateur();
   ouvrirEssai(essai);
+  if (!libelle) adresseProche(lat, lon).then((adresse) => {
+    const gardee = etat.projet.adresses.includes(essai.adresse);
+    if (!essais.includes(essai) && !gardee) return;
+    essai.libelle = adresse;
+    if (gardee) {
+      essai.adresse.libelle = adresse.slice(0, 200);
+      afficherAdresses(); enregistrer();
+    }
+    if (essais.includes(essai)) noterEssai(essai);
+    if (estSelection("point", essai)) document.querySelectorAll(".eval-titre").forEach((t) => { t.textContent = adresse; });
+  });
   try {
     const [ev] = await evaluer([{ lat, lon }]);
-    if (version !== etat.version || !essais.includes(essai)) return;
+    if (version !== etat.version || numero !== essai.numero || !essais.includes(essai)) return;
     noterEssai(essai, ev);
     if (estSelection("point", essai)) ouvrirEssai(essai);
-    if (!libelle) {
-      essai.libelle = await adresseProche(lat, lon);
-      noterEssai(essai);
-      if (estSelection("point", essai)) document.querySelectorAll(".eval-titre").forEach((t) => { t.textContent = essai.libelle; });
-    }
   } catch (erreur) {
-    if (estSelection("point", essai)) montrerResultat(`<div class="eval"><p class="eval-erreur">${echapper(erreur.message)}</p></div>`);
+    if (version !== etat.version || numero !== essai.numero || !essais.includes(essai)) return;
+    essai.erreur = erreur.message;
+    essai.marqueur.pastille.dataset.niveau = "";
+    essai.marqueur.pastille.textContent = "…";
+    essai.marqueur.pastille.setAttribute("aria-label", erreur.message);
+    if (estSelection("point", essai)) ouvrirEssai(essai);
   }
 }
 
 function noterEssai(essai, ev) {
-  if (ev) Object.assign(essai, ev, { lat: essai.lat, lon: essai.lon, libelle: essai.libelle, info: essai.info });
+  if (ev) Object.assign(essai, ev, { lat: essai.lat, lon: essai.lon, libelle: essai.libelle, info: essai.info, erreur: null, version: etat.version });
   const el = essai.marqueur.pastille;
   if (essai.percentile == null) return;
   el.textContent = noteSur10(essai.percentile);
@@ -457,6 +500,7 @@ function noterEssai(essai, ev) {
 }
 
 function ouvrirEssai(essai) {
+  if (!essais.includes(essai)) return;
   quitterFocus();
   if (etat.selection && etat.selection.genre !== "point") effacerSelection();
   etat.selection = { genre: "point", cle: essai };
@@ -465,23 +509,35 @@ function ouvrirEssai(essai) {
   dessinerZone(etat.apercu);
   // Bulle déjà ouverte : on la déplace. La rouvrir déclencherait « close », qui efface la sélection en cours.
   if (!mobile()) { bulle.setLngLat([essai.lon, essai.lat]); if (!bulle.isOpen()) bulle.addTo(carte); }
-  montrerResultat(etat.apercu ? contenuBulle(essai) : '<div class="eval"><p class="eval-chargement">Calcul en cours…</p></div>');
+  montrerResultat(essai.erreur ? `<div class="eval"><p class="eval-erreur">${echapper(essai.erreur)}</p></div>` : etat.apercu ? contenuBulle(essai) : '<div class="eval"><p class="eval-chargement">Calcul en cours…</p></div>');
 }
 
 // Un réglage change : les notes des points testés sont recalculées avec les nouveaux réglages.
 async function evaluerEssais() {
   const version = etat.version, liste = [...essais];
   if (!liste.length) return;
+  const numeros = liste.map((e) => e.numero = (e.numero || 0) + 1);
   try {
     const resultats = await evaluer(liste);
     if (version !== etat.version) return;
-    liste.forEach((e, i) => { if (essais.includes(e)) noterEssai(e, resultats[i]); });
+    liste.forEach((e, i) => { if (essais.includes(e) && e.numero === numeros[i]) noterEssai(e, resultats[i]); });
     const ouvert = etat.selection?.genre === "point" ? etat.selection.cle : null;
     if (ouvert && liste.includes(ouvert)) ouvrirEssai(ouvert);
-  } catch { /* les anciennes notes restent affichées */ }
+  } catch (erreur) {
+    if (version !== etat.version) return;
+    liste.forEach((e, i) => {
+      if (!essais.includes(e) || e.numero !== numeros[i] || e.percentile != null) return;
+      e.erreur = erreur.message;
+      e.marqueur.pastille.dataset.niveau = "";
+      e.marqueur.pastille.textContent = "…";
+      e.marqueur.pastille.setAttribute("aria-label", erreur.message);
+      if (estSelection("point", e)) ouvrirEssai(e);
+    });
+  }
 }
 
 function retirerEssai(essai) {
+  if (estSelection("point", essai)) effacerSelection();
   essai.marqueur.remove();
   essais = essais.filter((e) => e !== essai);
   majComparateur();
@@ -492,7 +548,12 @@ function retirerEssai(essai) {
 // Fermé : une pilule avec la meilleure note. Ouvert : tous les points classés, survol = repère mis en avant.
 function majComparateur() {
   const zone = $("comparateur");
-  if (!essais.length) { ouvrirComparateur(false, true); zone.hidden = true; return; }
+  const boutonActif = document.activeElement?.closest("#comparateur-liste button");
+  const essaiActif = boutonActif && essais[Number(boutonActif.closest("li").dataset.i)];
+  if (!essais.length) {
+    if (zone.contains(document.activeElement)) champRecherche.focus({ preventScroll: true });
+    ouvrirComparateur(false, true); zone.hidden = true; return;
+  }
   const notes = essais.filter((e) => e.percentile != null).sort((a, b) => b.percentile - a.percentile);
   const meilleur = notes[0];
   zone.hidden = false;
@@ -510,6 +571,11 @@ function majComparateur() {
       <button type="button" class="bouton-icone" data-action="retirer" aria-label="Retirer ${echapper(e.libelle || "ce point")}"><i class="ph ph-x" aria-hidden="true"></i></button>
     </li>`;
   }).join("");
+  if (boutonActif) {
+    const cible = essaiActif ? $("comparateur-liste").querySelector(`li[data-i="${essais.indexOf(essaiActif)}"] ${boutonActif.dataset.action ? '[data-action="retirer"]' : '.comparateur-ligne'}`)
+      : $("comparateur-liste").querySelector("li:last-child .comparateur-ligne");
+    cible?.focus({ preventScroll: true });
+  }
 }
 
 function ouvrirComparateur(ouvrir, instant = false) {
@@ -750,9 +816,10 @@ function contenuBulle(ev) {
 // Seules les fiches nouvelles entrent en cascade : changer un statut ne refait pas toute la liste.
 function animerNouveaux(listeEl) {
   const vus = (listeEl._vus ??= new Set());
+  listeEl._vus = new Set();
   const nouveaux = [...listeEl.children].filter((li) => {
     const cle = (li.dataset.id ?? li.dataset.i ?? li.dataset.local ?? "") + "|" + li.textContent.trim().slice(0, 40);
-    const neuf = !vus.has(cle); vus.add(cle); return neuf && !li.classList.contains("squelette");
+    const neuf = !vus.has(cle); listeEl._vus.add(cle); return neuf && !li.classList.contains("squelette");
   });
   entrer(nouveaux, { pas: 0.05, y: 12 });
 }
@@ -762,39 +829,40 @@ function animerNouveaux(listeEl) {
 function garderApercu() {
   const ev = etat.apercu;
   if (!ev) return;
-  retirerEssai(ev);
-  bulle.remove();
-  fermerResultat();
-  garder({ lat: ev.lat, lon: ev.lon, libelle: ev.libelle }, ev);
+  const adresse = garder({ lat: ev.lat, lon: ev.lon, libelle: ev.libelle }, ev);
+  if (adresse) { ev.adresse = adresse; retirerEssai(ev); }
 }
 
 function garder(point, ev) {
   if (etat.projet.adresses.length >= 200) { afficherToast("Une recherche garde au plus 200 adresses."); return; }
   const adresse = { id: identifiant(), lat: point.lat, lon: point.lon, libelle: (point.libelle || "Adresse sans nom").slice(0, 200), note: "", statut: "a_etudier" };
   etat.projet.adresses.push(adresse);
-  if (ev) etat.evaluations.set(adresse.id, ev);
+  const actuel = ev && ev.version === etat.version;
+  if (actuel) etat.evaluations.set(adresse.id, ev);
   enregistrer();
   afficherAdresses();
   montrerOnglet("adresses");
   selectionner("adresse", adresse.id, false);
-  if (!ev) evaluerAdresses();
+  if (!actuel) evaluerAdresses();
   afficherToast("Adresse ajoutée à vos adresses.");
+  return adresse;
 }
 
 async function evaluerAdresses() {
   const version = etat.version;
+  const numero = evaluerAdresses.numero = (evaluerAdresses.numero || 0) + 1;
   const adresses = [...etat.projet.adresses];
   if (!etat.ville || !adresses.length) { afficherAdresses(); return; }
   try {
     const resultats = await evaluer(adresses);
-    if (version !== etat.version) return;
-    adresses.forEach((a, i) => etat.evaluations.set(a.id, resultats[i]));
+    if (version !== etat.version || numero !== evaluerAdresses.numero) return;
+    adresses.forEach((a, i) => { if (etat.projet.adresses.includes(a)) etat.evaluations.set(a.id, resultats[i]); });
     $("adresses-etat").innerHTML = "";
     afficherAdresses();
     if (etat.selection?.genre === "adresse") selectionner("adresse", etat.selection.cle, false);
     return;
   } catch (erreur) {
-    if (version !== etat.version) return;
+    if (version !== etat.version || numero !== evaluerAdresses.numero) return;
     $("adresses-etat").innerHTML = `<div class="message erreur" role="alert"><strong>Le calcul n'a pas abouti.</strong>${echapper(erreur.message)}</div>`;
   }
   afficherAdresses();
@@ -804,6 +872,8 @@ const STATUTS = { a_etudier: "À étudier", visite: "Visité", retenu: "Retenu",
 
 function afficherAdresses() {
   const adresses = etat.projet.adresses;
+  const actif = document.activeElement, ficheActive = actif?.closest("#adresses .fiche");
+  const debut = actif?.selectionStart, fin = actif?.selectionEnd;
   $("compte-adresses").textContent = adresses.length;
   $("outils-adresses").hidden = !adresses.length;
   if (!adresses.length) {
@@ -823,7 +893,7 @@ function afficherAdresses() {
   $("adresses").innerHTML = tries.map((a) => {
     const ev = etat.evaluations.get(a.id);
     const v = ev ? verdict(ev.percentile) : null;
-    return `<li class="fiche" data-id="${echapper(a.id)}" data-statut="${a.statut}" aria-current="${estSelection("adresse", a.id)}">
+    return `<li class="fiche" data-id="${echapper(a.id)}" data-statut="${echapper(a.statut)}" aria-current="${estSelection("adresse", a.id)}">
       <button type="button" class="fiche-tete" aria-expanded="${estSelection("adresse", a.id)}" aria-controls="detail-${echapper(a.id)}">
         <span class="fiche-libelle">${echapper(a.libelle)}</span>
         ${ev ? `<span class="fiche-score">${noteSur10(ev.percentile)}<small>/10 · ${MOTS[v.niveau].toLowerCase()}</small></span>
@@ -845,6 +915,13 @@ function afficherAdresses() {
       </div>
     </li>`;
   }).join("");
+  if (ficheActive) {
+    const fiche = $("adresses").querySelector(`[data-id="${CSS.escape(ficheActive.dataset.id)}"]`);
+    const cible = fiche?.querySelector(actif.dataset.champ ? `[data-champ="${actif.dataset.champ}"]` : actif.dataset.action ? '[data-action="supprimer"]' : actif.matches("summary") ? "summary" : ".fiche-tete");
+    if (actif.matches("summary")) cible?.closest("details").setAttribute("open", "");
+    cible?.focus({ preventScroll: true });
+    if (debut != null) cible?.setSelectionRange(debut, fin);
+  }
   animerNouveaux($("adresses"));
   dessinerMarqueursAdresses();
 }
@@ -868,35 +945,44 @@ document.addEventListener("click", (e) => { const vers = e.target.closest("[data
 
 function supprimerAdresse(id) {
   const i = etat.projet.adresses.findIndex((a) => a.id === id);
+  if (i < 0) return;
   const [retiree] = etat.projet.adresses.splice(i, 1);
+  etat.evaluations.delete(id);
   if (estSelection("adresse", id)) effacerSelection();
   enregistrer();
   afficherAdresses();
+  ($("adresses").querySelectorAll(".fiche-tete")[Math.min(i, etat.projet.adresses.length - 1)] || $("onglet-adresses")).focus({ preventScroll: true });
   afficherToast("Adresse retirée.", "Annuler", () => {
+    if (etat.projet.adresses.length >= 200) { afficherToast("Une recherche garde au plus 200 adresses."); return; }
     etat.projet.adresses.splice(i, 0, retiree);
     enregistrer();
     afficherAdresses();
+    evaluerAdresses(); // L'adresse a pu être retirée pendant son calcul.
   });
 }
 
 function dessinerMarqueursAdresses() {
+  const idActif = document.activeElement?.matches(".pastille-adresse") ? document.activeElement.dataset.id : null;
   marqueursAdresses.forEach((m) => m.remove());
   marqueursAdresses = etat.projet.adresses.map((a) => {
     const el = pastille("adresse", "", `Mon adresse : ${a.libelle}`);
     const ev = etat.evaluations.get(a.id);
     if (ev) { el.insertAdjacentText("beforeend", noteSur10(ev.percentile)); el.classList.add("avec-note"); }
     el.dataset.statut = a.statut;
+    el.dataset.id = a.id;
     el.setAttribute("aria-current", String(estSelection("adresse", a.id)));
     el.addEventListener("click", (e) => { e.stopPropagation(); basculerPanneau(true); montrerOnglet("adresses"); selectionner("adresse", a.id, true); });
     eclore(el);
     return reperer(carte, el, [a.lon, a.lat]);
   });
+  if (idActif) marqueursAdresses[etat.projet.adresses.findIndex((a) => a.id === idActif)]?.pastille.focus({ preventScroll: true });
 }
 
 /* ---------- Suggestions ---------- */
 
 async function suggerer() {
   if (!etat.ville) return;
+  const version = etat.version;
   const p = etat.projet;
   const params = new URLSearchParams();
   for (const t of etat.types) params.append("type", t);
@@ -907,14 +993,18 @@ async function suggerer() {
   params.set("concept", p.concept);
   for (const r of p.reseau) params.append("reseau", `${r.lat},${r.lon}`);
   const numero = (suggerer.numero = (suggerer.numero || 0) + 1);
+  if ($("suggestions").contains(document.activeElement) || marqueursSuggestions.some((m) => m.pastille === document.activeElement)) $("onglet-suggestions").focus({ preventScroll: true });
+  if (etat.selection?.genre === "suggestion") effacerSelection();
+  etat.suggestions = null;
+  dessinerMarqueursSuggestions();
   afficherSquelettes("suggestions", p.n);
   try {
     const resultat = await lireJson(`/api/villes/${p.ville}/recommandations?${params}`);
-    if (numero !== suggerer.numero) return;
+    if (numero !== suggerer.numero || version !== etat.version) return;
     etat.suggestions = resultat;
     afficherSuggestions();
   } catch (erreur) {
-    if (numero !== suggerer.numero) return;
+    if (numero !== suggerer.numero || version !== etat.version) return;
     $("suggestions").innerHTML = "";
     $("suggestions-etat").innerHTML = `<div class="message erreur" role="alert"><strong>Les suggestions n'ont pas pu être calculées.</strong>${echapper(erreur.message)}<br><button type="button" class="bouton">Réessayer</button></div>`;
     $("suggestions-etat").querySelector("button").addEventListener("click", suggerer);
@@ -963,10 +1053,13 @@ $("suggestions").addEventListener("click", async (e) => {
   if (e.target.closest(".fiche-tete")) selectionner("suggestion", i, true);
   const bouton = e.target.closest('[data-action="garder"]');
   if (bouton) {
+    if (bouton.disabled) return;
     bouton.disabled = true;
     const s = etat.suggestions.sites[i];
-    const libelle = await adresseProche(s.lat, s.lon);
-    garder({ lat: s.lat, lon: s.lon, libelle: `Zone ${libelle}` });
+    try {
+      const libelle = await adresseProche(s.lat, s.lon);
+      garder({ lat: s.lat, lon: s.lon, libelle: `Zone ${libelle}` });
+    } finally { bouton.disabled = false; }
   }
 });
 
@@ -1051,6 +1144,7 @@ function ajouterAuReseau(ev) {
   etat.projet.reseau.push({ id: identifiant(), lat: ev.lat, lon: ev.lon, nom });
   bulle.remove();
   fermerResultat();
+  effacerSelection();
   enregistrer();
   afficherReseau();
   dessinerReseau();
@@ -1091,7 +1185,9 @@ $("reseau").addEventListener("click", (e) => {
   if (e.target.closest('[data-action="retirer"]')) {
     etat.projet.reseau.splice(i, 1);
     enregistrer(); afficherReseau(); dessinerReseau(); reanalyser(true);
+    ($("reseau").querySelectorAll('[data-action="retirer"]')[Math.min(i, etat.projet.reseau.length - 1)] || $("onglet-reseau")).focus({ preventScroll: true });
     afficherToast(`${r.nom} retiré de votre réseau.`, "Annuler", () => {
+      if (etat.projet.reseau.length >= 100) { afficherToast("Une recherche compte au plus 100 restaurants."); return; }
       etat.projet.reseau.splice(i, 0, r);
       enregistrer(); afficherReseau(); dessinerReseau(); reanalyser(true);
     });
@@ -1121,9 +1217,9 @@ const estSelection = (genre, cle) => etat.selection?.genre === genre && etat.sel
 function selectionner(genre, cle, centrerCarte) {
   const ev = genre === "adresse" ? etat.evaluations.get(cle) : etat.suggestions?.sites?.[cle];
   const point = genre === "adresse" ? etat.projet.adresses.find((a) => a.id === cle) : ev;
-  if (!point) return;
+  if (!point) { if (estSelection(genre, cle)) effacerSelection(); return; }
   if (etat.focus) toutReafficher();
-  if (etat.selection?.genre === "point") { bulle.remove(); fermerResultat(); }
+  if (etat.selection?.genre === "point") { bulle.remove(); fermerResultat(); etat.apercu = null; }
   etat.selection = { genre, cle };
   marquerSelection();
   dessinerZone(ev ? { ...ev, lat: point.lat, lon: point.lon } : null);
@@ -1204,10 +1300,13 @@ $("onglets").addEventListener("keydown", (e) => {
 
 /* ---------- Recherche d'adresse ---------- */
 
-let propositions = [], indexActif = -1, minuterieRecherche;
+let propositions = [], indexActif = -1, minuterieRecherche, numeroRecherche = 0;
 const champRecherche = $("recherche-texte"), listeRecherche = $("recherche-liste");
 
 function fermerPropositions() {
+  clearTimeout(minuterieRecherche);
+  numeroRecherche++;
+  propositions = [];
   listeRecherche.hidden = true;
   champRecherche.setAttribute("aria-expanded", "false");
   champRecherche.removeAttribute("aria-activedescendant");
@@ -1220,8 +1319,10 @@ function afficherPropositions() {
   listeRecherche.hidden = false;
   champRecherche.setAttribute("aria-expanded", "true");
   if (indexActif >= 0) champRecherche.setAttribute("aria-activedescendant", `prop-${indexActif}`);
+  else champRecherche.removeAttribute("aria-activedescendant");
 }
 function choisirProposition(i) {
+  if (!etat.ville || listeRecherche.hidden) return;
   const p = propositions[i];
   if (!p) return;
   champRecherche.value = p.libelle;
@@ -1232,30 +1333,36 @@ function choisirProposition(i) {
 }
 
 champRecherche.addEventListener("input", () => {
+  // Les recherches en cours sont invalidées sans fermer la liste : elle ne clignote pas pendant la frappe.
   clearTimeout(minuterieRecherche);
+  const numero = ++numeroRecherche;
   const texte = champRecherche.value.trim();
   if (texte.length < 3) { fermerPropositions(); return; }
   minuterieRecherche = setTimeout(async () => {
     try {
-      propositions = await chercherAdresses(texte, etat.projet?.ville);
+      const trouvees = await chercherAdresses(texte, etat.projet?.ville);
+      if (numero !== numeroRecherche || champRecherche.value.trim() !== texte) return;
+      propositions = trouvees;
       indexActif = propositions.length ? 0 : -1;
       if (champRecherche.value.trim() === texte) afficherPropositions();
-    } catch { fermerPropositions(); }
+    } catch { if (numero === numeroRecherche) fermerPropositions(); }
   }, 220);
 });
 champRecherche.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.preventDefault(); fermerPropositions(); return; }
   if (listeRecherche.hidden) return;
+  if (!propositions.length) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     indexActif = (indexActif + (e.key === "ArrowDown" ? 1 : -1) + propositions.length) % Math.max(1, propositions.length);
     afficherPropositions();
-  } else if (e.key === "Escape") fermerPropositions();
+  }
 });
 listeRecherche.addEventListener("mousedown", (e) => {
   const option = e.target.closest("[data-i]");
   if (option) { e.preventDefault(); choisirProposition(Number(option.dataset.i)); }
 });
-champRecherche.addEventListener("blur", () => setTimeout(fermerPropositions, 120));
+champRecherche.addEventListener("blur", fermerPropositions);
 $("recherche").addEventListener("submit", (e) => { e.preventDefault(); choisirProposition(Math.max(0, indexActif)); });
 
 /* ---------- Message éphémère ---------- */
@@ -1293,7 +1400,9 @@ async function chargerNotes() {
   if (fond !== "notes" || !etat.ville || !carte.getSource("notes")) return;
   const params = parametresNotes(), cle = `${etat.projet.ville}?${params}`;
   const numero = ++numeroNotes;
+  const version = etat.version;
   let carreaux = notesEnCache.get(cle);
+  $("legende-notes").classList.remove("en-cours");
   if (!carreaux) {
     $("legende-notes").classList.add("en-cours");
     try {
@@ -1307,7 +1416,7 @@ async function chargerNotes() {
     notesEnCache.set(cle, carreaux);
     if (notesEnCache.size > 12) notesEnCache.delete(notesEnCache.keys().next().value);
   }
-  if (numero === numeroNotes && fond === "notes") source(carte, "notes", carreaux);
+  if (numero === numeroNotes && version === etat.version && fond === "notes") source(carte, "notes", carreaux);
 }
 function appliquerFond() {
   for (const r of document.querySelectorAll('input[name="fond"]')) r.checked = r.value === fond;
@@ -1321,6 +1430,8 @@ function appliquerFond() {
   chargerNotes();
 }
 function changerFond(valeur) {
+  numeroNotes++;
+  $("legende-notes").classList.remove("en-cours");
   fond = valeur;
   try { localStorage.setItem("terroir.fond", fond); } catch { /* préférence non retenue, sans conséquence */ }
   appliquerFond();
@@ -1376,10 +1487,11 @@ function basculerPanneau(ouvrir) {
   const ouvert = ouvrir ?? app.classList.contains("plein");
   app.classList.toggle("plein", !ouvert);
   const b = $("bascule-panneau");
+  if (!ouvert && !mobile() && $("panneau")?.contains(document.activeElement)) b.focus({ preventScroll: true });
   b.setAttribute("aria-expanded", String(ouvert));
   b.querySelector("span").textContent = ouvert ? "Carte seule" : "Ma recherche";
   b.querySelector("i").className = `ph ${ouvert ? "ph-arrows-out" : "ph-sidebar-simple"}`;
-  if (ouvert) glisserIndicateur(ONGLETS.find((o) => $(`onglet-${o}`).getAttribute("aria-selected") === "true"), true);
+  if (ouvert) glisserIndicateur(ONGLETS.find((o) => $(`onglet-${o}`)?.getAttribute("aria-selected") === "true"), true);
 }
 $("bascule-panneau").addEventListener("click", () => basculerPanneau());
 if (new URLSearchParams(location.search).get("vue") === "carte") basculerPanneau(false);
@@ -1395,12 +1507,14 @@ $("legende-tete").addEventListener("click", (e) => {
 
 // « / » : chercher une adresse. Échap : refermer le classement, puis la fiche.
 addEventListener("keydown", (e) => {
-  if (e.target.closest?.("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
+  // Un curseur (zone des concurrents) ne doit pas bloquer Échap : seuls les champs de saisie le gardent.
+  if (e.target.closest?.('input:not([type="range"]), textarea, select, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "/") { e.preventDefault(); champRecherche.focus(); }
   else if (e.key === "Escape") {
     if (!$("comparateur-corps").hidden) ouvrirComparateur(false);
     else if (bulle.isOpen()) bulle.remove();
     else if (etat.focus) toutReafficher();
+    else if (etat.selection?.genre === "point") { fermerResultat(); effacerSelection(); }
   }
 });
 
@@ -1559,6 +1673,12 @@ $("ecart-val").textContent = metres(Number($("ecart").value));
 entrer(".panneau > [data-entree]", { pas: 0.07 });
 entrer([".recherche", ".outils-haut", ".legende"].map((x) => document.querySelector(x)), { delai: 0.35, pas: 0.12, y: -10 });
 glisserIndicateur("adresses", true);
-document.fonts?.ready.then(() => glisserIndicateur(ONGLETS.find((o) => $(`onglet-${o}`).getAttribute("aria-selected") === "true"), true));
-addEventListener("resize", () => glisserIndicateur(ONGLETS.find((o) => $(`onglet-${o}`).getAttribute("aria-selected") === "true"), true));
+document.fonts?.ready.then(() => glisserIndicateur(ONGLETS.find((o) => $(`onglet-${o}`)?.getAttribute("aria-selected") === "true"), true));
+addEventListener("resize", () => glisserIndicateur(ONGLETS.find((o) => $(`onglet-${o}`)?.getAttribute("aria-selected") === "true"), true));
+matchMedia("(max-width: 899px)").addEventListener("change", () => {
+  if (!etat.projet) return;
+  if (etat.selection?.genre === "point") ouvrirEssai(etat.selection.cle);
+  else if (etat.focus) focusLieu(etat.focus.lieu);
+  else fermerResultat();
+});
 ouvrirProjet();
