@@ -48,16 +48,39 @@ html:has(body.accueil) { scroll-padding-top: 88px; }
 .lanceur-champ input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; font-size: 16px; color: var(--ink); }
 .lanceur-champ input:focus-visible { outline: none; }
 .lanceur-champ input::placeholder { color: var(--ink-3); }
-.lanceur-exemple { position: absolute; left: 44px; right: 14px; top: 0; bottom: 0; line-height: 50px; font-size: 16px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-.lanceur-champ.rempli .lanceur-exemple { visibility: hidden; }
 .lanceur > .bouton-encre { height: 52px; }
 .lanceur .recherche-liste { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 5; margin: 0; }
 .recherche-liste .type { float: right; margin-left: 12px; font: 500 11px/1.7 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .lanceur-etat { grid-column: 1 / -1; margin: 0; font-size: 14px; color: var(--bordeaux); }
 .lanceur-etat:empty { display: none; }
-.suite { margin: 0; font-size: 14px; }
-.suite a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-strong); }
-.suite a:hover { color: var(--bordeaux); text-decoration-color: currentColor; }
+.lanceur[hidden] { display: none; }
+.suite { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; font-size: 14px; }
+.suite a, .lien-suite { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: var(--ink-2);
+  text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-strong); }
+.suite a:hover, .lien-suite:hover { color: var(--bordeaux); text-decoration-color: currentColor; }
+.suite a:focus-visible, .lien-suite:focus-visible { outline: 2px solid var(--bordeaux); outline-offset: 3px; border-radius: 2px; }
+
+/* Composeur : la phrase du projet, ce que Terroir en a compris, puis la ville et le bouton, dans un seul cadre. */
+.composeur { width: 100%; max-width: 640px; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 8px; transition: border-color .2s var(--ease), box-shadow .2s var(--ease); }
+.composeur:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px rgb(17 17 17 / .08); }
+.composeur-texte { position: relative; }
+.composeur textarea { display: block; width: 100%; min-height: 80px; max-height: 200px; padding: 16px 18px 10px; border: 0; border-radius: 8px 8px 0 0;
+  background: transparent; resize: none; field-sizing: content; font: 400 18px/1.45 var(--sans); color: var(--ink); }
+.composeur textarea:focus-visible { outline: none; }
+.composeur textarea::placeholder { color: var(--ink-3); }
+.composeur-exemple { position: absolute; left: 18px; right: 18px; top: 16px; font: 400 18px/1.45 var(--sans); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.composeur-texte.rempli .composeur-exemple { visibility: hidden; }
+.composeur .compris { padding: 0 18px 12px; }
+.composeur-bas { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-top: 1px solid var(--line); }
+.composeur-ville { position: relative; display: flex; align-items: center; gap: 8px; height: 44px; }
+.composeur-ville > i { flex: none; font-size: 18px; color: var(--ink-3); }
+.composeur-ville input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; font-size: 16px; color: var(--ink); }
+.composeur-ville input:focus-visible { outline: none; }
+.composeur-ville input::placeholder { color: var(--ink-3); }
+.composeur-ville .recherche-liste { position: absolute; top: calc(100% + 12px); left: -15px; z-index: 5; width: min(420px, calc(100vw - 32px)); margin: 0; }
+.composeur .bouton-encre { height: 44px; }
+.composeur .bouton-encre i { transition: translate .25s var(--ease); }
+.composeur .bouton-encre:hover i { translate: 3px 0; }
 
 /* La planche : bandeau de titre, carte, légende. Une vraie carte de Mulhouse, cadrée comme une planche d'atlas. */
 .planche { grid-column: 1 / -1; position: relative; margin: 16px 0 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: min(620px, 72dvh); min-height: 460px; border: 1px solid var(--ink); border-radius: 14px; overflow: hidden; background: #f3f3f1; }
@@ -235,6 +258,10 @@ html:not(.anime) .mini-curseur { display: none; }
   .ouverture h1 { font-size: clamp(38px, 10.5vw, 50px); }
   .chapeau { font-size: 17px; }
   .lanceur { grid-template-columns: minmax(0, 1fr); }
+  .composeur textarea, .composeur-exemple { font-size: 17px; }
+  .composeur-bas { grid-template-columns: minmax(0, 1fr); padding: 6px; }
+  .composeur-ville { padding-left: 8px; }
+  .composeur .bouton-encre { width: 100%; }
   .lanceur > .bouton-encre { width: 100%; }
   .planche { height: 480px; min-height: 0; margin-top: 8px; }
   .planche-sous, .legende-resto, .legende-zones { display: none; }

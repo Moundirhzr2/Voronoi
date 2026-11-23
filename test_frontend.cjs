@@ -357,7 +357,7 @@ test("les anciennes recherches d'adresse ne modifient ni les choix ni la liste f
     champ.value = "récent"; champ.emettre("input"); const second = p.minuterie(delai);
     recentes.resolve([{ libelle: "Récent" }]); await second;
     anciennes.resolve([{ libelle: "Ancien" }]); await premier;
-    assert.equal(p.executer("propositions[0].libelle"), "Récent");
+    assert.equal(p.executer(fichier === "app.js" ? "propositions[0].libelle" : "adresses.propositions[0].libelle"), "Récent");
     const tardive = differee(); p.contexte[fichier === "app.js" ? "chercherAdresses" : "chercher"] = () => tardive.promise;
     champ.value = "fermer"; champ.emettre("input"); const dernier = p.minuterie(delai);
     champ.emettre("keydown", { key: "Escape" }); // La liste est déjà fermée pendant la recherche.
@@ -377,7 +377,8 @@ test("une ancienne erreur d'autocomplétion ne ferme pas les nouveaux résultats
     p.contexte[nom] = async () => [{ libelle: "Nouveau" }];
     champ.value = "nouveau"; champ.emettre("input"); await p.minuterie(delai);
     ancienne.reject(new Error("ancienne erreur")); await premier;
-    assert.equal(liste.hidden, false); assert.equal(p.executer("propositions[0].libelle"), "Nouveau");
+    assert.equal(liste.hidden, false);
+    assert.equal(p.executer(fichier === "app.js" ? "propositions[0].libelle" : "adresses.propositions[0].libelle"), "Nouveau");
   }
 });
 
@@ -399,7 +400,7 @@ test("la carte des notes invalide les réponses dès le réglage et termine le c
   const calcul = p.executer("chargerNotes()");
   p.executer('reanalyser();'); ancienne.resolve({ carreaux: { ancien: true } }); await calcul;
   assert.equal(p.executer('carte.getSource("notes").donnees.ancien'), undefined);
-  p.executer('notesEnCache.set(`${etat.projet.ville}?${parametresNotes()}`, { cache: true }); $("legende-notes").classList.add("en-cours");');
+  p.executer('notesEnCache.set(`notes:${etat.projet.ville}?${parametresNotes()}`, { cache: true }); $("legende-notes").classList.add("en-cours");');
   await p.executer("chargerNotes()");
   assert.equal(p.element("legende-notes").classList.contains("en-cours"), false);
   assert.equal(p.executer('carte.getSource("notes").donnees.cache'), true);
@@ -446,6 +447,34 @@ test("ouvrir la démonstration garde l'adresse du clic sur le bouton", async () 
   p.executer('ficheCourante = { lat: 49, lon: 8, libelle: "Deuxième" };');
   attente.resolve({ id: "projet" }); await ouverture;
   assert.match(p.contexte.location.href, /#point=48,7,/);
+});
+
+test("le projet décrit à l'accueil crée une recherche avec l'activité et la ville de la phrase", async () => {
+  const p = page("accueil.js"), creations = [];
+  let lecture = { activite: null, alternatives: [{ cle: "boulangerie", libelle: "Boulangerie" }] };
+  p.envoyer(async () => lecture);
+  p.contexte.chercher = async () => [{ libelle: "Mulhouse (68)", ville: true, commune: "68224", nomVille: "Mulhouse" }];
+  p.contexte.creerProjet = async (...args) => { creations.push(args); return { id: "nouveau" }; };
+  p.element("ville-texte").value = "";
+  p.element("projet-texte").value = "Un truc à Mulhouse";
+  await p.element("projet-form").emettre("submit");
+  assert.equal(creations.length, 0); assert.equal(p.element("projet-bouton").disabled, false);
+  lecture = { activite: "boulangerie", libelle: "Boulangerie", cuisine: [], clientele: ["familles"], gamme: "", lieu: "quartier", ville: "Mulhouse" };
+  p.element("projet-texte").value = "Une boulangerie à Mulhouse";
+  await p.element("projet-form").emettre("submit");
+  assert.deepEqual(creations[0].slice(0, 2), ["68224", "Boulangerie à Mulhouse"]);
+  assert.equal(creations[0][2].activite, "boulangerie"); assert.equal(creations[0][2].lieu, "quartier");
+  assert.match(p.contexte.location.href, /projet=nouveau/);
+});
+
+test("en mode projet, l'évaluation passe par le moteur d'opportunité", async () => {
+  const p = page(), appels = [];
+  p.executer('etat.projet.activite = "boulangerie"; etat.projet.clientele = ["familles"];');
+  p.envoyer((url, methode, corps) => { appels.push({ url, corps }); return Promise.resolve({ points: [{ lat: 1, lon: 2, note: 87, plus_proche: 420 }] }); });
+  const [point] = await p.executer("evaluer([{ lat: 1, lon: 2 }])");
+  assert.equal(appels[0].url, "/api/villes/68224/opportunites/evaluer");
+  assert.equal(appels[0].corps.activite, "boulangerie"); assert.deepEqual([...appels[0].corps.clientele], ["familles"]);
+  assert.equal(point.percentile, 87); assert.equal(point.rayon_vide, 420);
 });
 
 test("un stockage local mal formé ne fait pas échouer la création", () => {

@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Terroir · Le bon emplacement pour votre restaurant</title>
-  <meta name="description" content="Avant de signer un bail, testez l'adresse : une note sur 10 qui compare l'emplacement à toute la ville (passage, concurrence, habitants).">
+  <title>Terroir · Où ouvrir votre commerce</title>
+  <meta name="description" content="Décrivez ce que vous voulez ouvrir : Terroir calcule où l'installer dans votre ville, d'après les clients à portée, les concurrents autour et l'animation des rues.">
   <meta name="theme-color" content="#ffffff">
   <link rel="canonical" href="__ORIGINE__/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="fr_FR">
   <meta property="og:site_name" content="Terroir">
-  <meta property="og:title" content="Avant de signer un bail, testez l'adresse">
-  <meta property="og:description" content="Une note sur 10 qui compare l'adresse d'un local à toute la ville : passage, concurrence, habitants. Gratuit, sans compte.">
+  <meta property="og:title" content="Dites ce que vous voulez ouvrir, Terroir vous montre où">
+  <meta property="og:description" content="Boulangerie, coiffeur, restaurant… Terroir propose les meilleurs emplacements de la ville d'après les clients à portée et les concurrents autour. Gratuit, sans compte.">
   <meta property="og:url" content="__ORIGINE__/">
   <meta property="og:image" content="__ORIGINE__/partage.png">
   <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
   <link rel="manifest" href="manifest.json">
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Terroir", "url": "__ORIGINE__/",
     "applicationCategory": "BusinessApplication", "operatingSystem": "Web", "inLanguage": "fr",
-    "description": "Une note sur 10 qui compare l'adresse d'un local à toute la ville : passage, concurrence, habitants.",
+    "description": "Décrivez votre projet de commerce : Terroir propose les meilleurs emplacements de la ville d'après les clients à portée et les concurrents autour.",
     "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}}</script>
   <script>for (const t of ["pageswap", "pagereveal"]) addEventListener(t, (e) => { const v = e.viewTransition; if (v) for (const p of ["ready", "finished", "updateCallbackDone"]) v[p]?.catch(() => {}); });</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -37,7 +37,7 @@
   <link href="accueil.css?v=20" rel="stylesheet">
 </head>
 <body class="accueil">
-  <a class="evitement" href="#lanceur">Aller à la recherche</a>
+  <a class="evitement" href="#projet-form">Aller à la description du projet</a>
   <span class="repere-haut" id="repere-haut" aria-hidden="true"></span>
 
   <header class="entete" id="entete">
@@ -48,31 +48,53 @@
       <a href="#questions">Questions</a>
       <a href="#projets" id="lien-recherches" hidden>Mes recherches</a>
     </nav>
-    <a class="bouton-encre entete-action" href="#lanceur">Tester une adresse</a>
+    <a class="bouton-encre entete-action" href="#projet-form">Décrire mon projet</a>
   </header>
 
   <main>
-    <!-- Ouverture : le texte à gauche, une vraie carte de Mulhouse à droite, sur laquelle on peut cliquer. -->
+    <!-- Ouverture : le client décrit son projet en une phrase ; une vraie carte de Mulhouse dessous, sur laquelle on peut cliquer. -->
     <section class="ouverture" aria-labelledby="titre">
       <div class="ouverture-titre">
-        <p class="mention" data-entree>Pour restaurateurs, enseignes et agents</p>
-        <h1 id="titre" data-entree>Avant de signer un bail, testez l'adresse.</h1>
+        <p class="mention" data-entree>Commerces, restaurants, services</p>
+        <h1 id="titre" data-entree>Dites ce que vous voulez ouvrir. Terroir vous montre où.</h1>
       </div>
-      <p class="chapeau" data-entree>Une note sur 10 qui compare l'adresse à toute la ville&nbsp;: passage, concurrence, habitants.</p>
+      <p class="chapeau" data-entree>Décrivez votre projet en une phrase. Terroir pèse les clients à portée, les concurrents autour et l'animation de chaque rue, puis propose les meilleurs emplacements de la ville.</p>
       <div class="ouverture-action" data-entree>
-        <form class="lanceur" id="lanceur" autocomplete="off">
+        <form class="composeur" id="projet-form" autocomplete="off" novalidate>
+          <div class="composeur-texte" id="projet-boite">
+            <label class="visuellement-cache" for="projet-texte">Votre projet</label>
+            <textarea id="projet-texte" name="description" rows="2" maxlength="500" spellcheck="true"
+                      placeholder="Une boulangerie artisanale près des écoles…" aria-describedby="projet-compris projet-etat"></textarea>
+            <span class="composeur-exemple" id="projet-exemple" aria-hidden="true"></span>
+          </div>
+          <p class="compris" id="projet-compris" aria-live="polite"></p>
+          <div class="composeur-bas">
+            <div class="composeur-ville">
+              <i class="ph ph-map-pin" aria-hidden="true"></i>
+              <label class="visuellement-cache" for="ville-texte">Ville</label>
+              <input id="ville-texte" type="text" name="ville" spellcheck="false" placeholder="Ville, par exemple Mulhouse…"
+                     role="combobox" aria-expanded="false" aria-controls="ville-liste" aria-autocomplete="list">
+              <ul class="recherche-liste" id="ville-liste" role="listbox" hidden></ul>
+            </div>
+            <button type="submit" class="bouton-encre" id="projet-bouton"><span id="projet-bouton-texte">Trouver où ouvrir</span><i class="ph ph-arrow-right" aria-hidden="true"></i></button>
+          </div>
+        </form>
+        <p class="lanceur-etat" id="projet-etat" aria-live="polite"></p>
+        <p class="suite" id="suite">
+          <button type="button" class="lien-suite" id="montrer-adresse" aria-expanded="false" aria-controls="lanceur">Déjà un local en vue&nbsp;? Testez son adresse</button>
+          <a href="#carte-demo" id="suite-lien">Ou cliquez sur la carte de Mulhouse</a>
+        </p>
+        <form class="lanceur" id="lanceur" autocomplete="off" hidden>
           <div class="lanceur-champ" id="lanceur-champ">
             <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
             <label class="visuellement-cache" for="lanceur-texte">Adresse ou ville</label>
             <input id="lanceur-texte" type="text" spellcheck="false" name="recherche" placeholder="12 rue du Sauvage, Mulhouse…"
                    role="combobox" aria-expanded="false" aria-controls="lanceur-liste" aria-autocomplete="list" aria-describedby="lanceur-etat">
-            <span class="lanceur-exemple" id="lanceur-exemple" aria-hidden="true"></span>
             <ul class="recherche-liste" id="lanceur-liste" role="listbox" hidden></ul>
           </div>
           <button type="submit" class="bouton-encre" id="lanceur-bouton"><span id="lanceur-bouton-texte">Tester une adresse</span></button>
           <p class="lanceur-etat" id="lanceur-etat" aria-live="polite"></p>
         </form>
-        <p class="suite" id="suite"><a href="#carte-demo" id="suite-lien">Ou cliquez sur la carte de Mulhouse</a></p>
       </div>
 
       <!-- La planche : une vraie carte de Mulhouse, cadrée comme une planche d'atlas, sur laquelle on peut cliquer. -->
@@ -169,16 +191,16 @@
 
         <article class="tuile lueur" data-revele data-scene="recherche">
           <div class="tuile-visuel mini-recherche" aria-hidden="true">
-            <span class="mini-champ"><i class="ph ph-map-pin"></i><span class="mini-frappe">12 rue du Sauvage, Mulhouse</span></span>
+            <span class="mini-champ"><i class="ph ph-storefront"></i><span class="mini-frappe">Une boulangerie artisanale, Mulhouse</span></span>
             <span class="mini-resultat">
-              <span class="mini-anneau" style="--p:97"><span>9,7</span></span>
-              <span><strong>Très bon emplacement</strong>meilleur que 97&nbsp;% des emplacements de Mulhouse</span>
+              <span class="mini-anneau" style="--p:99"><span>9,9</span></span>
+              <span><strong>5 emplacements proposés</strong>le meilleur&nbsp;: ≈ 6&nbsp;045 clients potentiels, aucune boulangerie à moins de 500&nbsp;m</span>
             </span>
           </div>
           <div class="tuile-texte">
             <span class="tuile-num">2</span>
-            <h3>Tapez l'adresse du local</h3>
-            <p>Le verdict arrive en quelques secondes, avec ce qui joue pour et contre en phrases simples.</p>
+            <h3>Décrivez votre projet</h3>
+            <p>Boulangerie, coiffeur, restaurant japonais… Terroir comprend la phrase et propose les meilleurs coins de la ville, raisons à l'appui.</p>
           </div>
         </article>
 
@@ -259,7 +281,7 @@
         </div>
         <div class="question" data-revele>
           <h3>Comment est-elle calculée&nbsp;?</h3>
-          <p>Restaurant de passage : commerces, bureaux, écoles et arrêts à moins de 300&nbsp;m. Restaurant de quartier : habitants pour qui vous seriez le restaurant le plus proche.</p>
+          <p>Selon votre activité&nbsp;: clients à portée (modèle de Huff), concurrents directs autour, animation de la rue, commerces voisins utiles. La note des restaurants a été vérifiée sur 296 vraies ouvertures, pas encore celle des autres activités.</p>
         </div>
         <div class="question" data-revele>
           <h3>Les « locaux libres » sont-ils à louer&nbsp;?</h3>
@@ -284,8 +306,8 @@
   <footer class="pied-accueil">
     <div class="pied-marque">
       <span class="marque" translate="no">Terroir</span>
-      <p>Une note sur 10 pour chaque adresse, avant de signer un bail.</p>
-      <a class="bouton-encre" href="#lanceur">Tester une adresse</a>
+      <p>Dites ce que vous voulez ouvrir, Terroir vous montre où.</p>
+      <a class="bouton-encre" href="#projet-form">Décrire mon projet</a>
     </div>
     <div class="pied-sources">
       <h2>Sources</h2>

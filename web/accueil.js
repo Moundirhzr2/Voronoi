@@ -1,96 +1,213 @@
-// Accueil : chercher une adresse ou une ville, tester Mulhouse directement sur la carte, retrouver ses recherches.
+// Accueil : décrire son projet (ou tester une adresse), essayer Mulhouse sur la carte, retrouver ses recherches.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const champ = $("lanceur-texte"), liste = $("lanceur-liste"), boite = $("lanceur-champ");
-let propositions = [], texteCherche = "", actif = -1, minuterie, numeroRecherche = 0;
 const sur10 = (p) => Math.min(9.9, p / 10).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const MOTS = { 4: "Très bon emplacement", 3: "Bon emplacement", 2: "Emplacement moyen", 1: "Emplacement faible" };
 
-/* ---------- Recherche : une adresse ou une ville, dans le même champ ---------- */
+/* ---------- Propositions sous un champ (combobox) : adresses et villes, ou villes seules ---------- */
 
-// Géoplateforme de l'IGN : adresses, rues et communes dans les mêmes résultats.
-async function chercher(texte) {
-  const r = await lireJson(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(texte)}&limit=6&autocomplete=1`);
+// Géoplateforme de l'IGN : adresses, rues et communes dans les mêmes résultats ; « municipality » pour les communes seules.
+async function chercher(texte, type = "") {
+  const r = await lireJson(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(texte)}&limit=6&autocomplete=1${type ? `&type=${type}` : ""}`);
   return (r.features || []).map((f) => {
     const p = f.properties, ville = p.type === "municipality";
     return { libelle: ville ? `${p.city} (${p.citycode.slice(0, 2)})` : p.label, ville, commune: p.citycode, nomVille: p.city,
       lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] };
   });
 }
+const chercherVilles = (texte) => chercher(texte, "municipality");
 
-function fermer() {
-  clearTimeout(minuterie);
-  numeroRecherche++;
-  liste.hidden = true;
-  champ.setAttribute("aria-expanded", "false");
-  champ.removeAttribute("aria-activedescendant");
-  actif = -1;
-}
-function montrer() {
-  liste.innerHTML = propositions.length
-    ? propositions.map((p, i) => `<li role="option" id="lp-${i}" data-i="${i}" aria-selected="${i === actif}"><span class="type">${p.ville ? "Ville" : "Adresse"}</span>${echapper(p.libelle)}</li>`).join("")
-    : `<li class="sans-resultat">Aucun résultat</li>`;
-  liste.hidden = false;
-  champ.setAttribute("aria-expanded", "true");
-  if (actif >= 0) champ.setAttribute("aria-activedescendant", `lp-${actif}`);
-  else champ.removeAttribute("aria-activedescendant");
+// Les recherches en cours sont invalidées sans fermer la liste : elle ne clignote pas pendant la frappe.
+// Les propositions affichées restent celles de leur texte : Entrée relance la recherche si le texte a changé.
+function combobox(champ, liste, chercherTexte, choisir) {
+  const c = { propositions: [], texte: "", actif: -1 };
+  let minuterie, numero = 0;
+  const montrer = () => {
+    liste.innerHTML = c.propositions.length
+      ? c.propositions.map((p, i) => `<li role="option" id="${liste.id}-${i}" data-i="${i}" aria-selected="${i === c.actif}"><span class="type">${p.ville ? "Ville" : "Adresse"}</span>${echapper(p.libelle)}</li>`).join("")
+      : `<li class="sans-resultat">Aucun résultat</li>`;
+    liste.hidden = false;
+    champ.setAttribute("aria-expanded", "true");
+    if (c.actif >= 0) champ.setAttribute("aria-activedescendant", `${liste.id}-${c.actif}`);
+    else champ.removeAttribute("aria-activedescendant");
+  };
+  c.fermer = () => {
+    clearTimeout(minuterie);
+    numero++;
+    liste.hidden = true;
+    champ.setAttribute("aria-expanded", "false");
+    champ.removeAttribute("aria-activedescendant");
+    c.actif = -1;
+  };
+  champ.addEventListener("input", () => {
+    clearTimeout(minuterie);
+    const n = ++numero, texte = champ.value.trim();
+    if (texte.length < 2) { c.fermer(); Object.assign(c, { propositions: [], texte: "" }); return; }
+    minuterie = setTimeout(async () => {
+      try {
+        const trouvees = await chercherTexte(texte);
+        if (n !== numero || champ.value.trim() !== texte) return;
+        Object.assign(c, { propositions: trouvees, texte, actif: trouvees.length ? 0 : -1 });
+        montrer();
+      } catch { if (n === numero) c.fermer(); }
+    }, 200);
+  });
+  champ.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); c.fermer(); return; }
+    if (liste.hidden || !c.propositions.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      c.actif = (c.actif + (e.key === "ArrowDown" ? 1 : -1) + c.propositions.length) % c.propositions.length;
+      montrer();
+    }
+  });
+  champ.addEventListener("blur", () => { const actif = c.actif; c.fermer(); c.actif = actif; });
+  liste.addEventListener("mousedown", (e) => {
+    const option = e.target.closest("[data-i]");
+    if (option) { e.preventDefault(); choisir(c.propositions[Number(option.dataset.i)]); }
+  });
+  // Entrée sans choisir dans la liste : la proposition en surbrillance, sinon la première pour le texte actuel.
+  // undefined : une frappe plus récente a pris la main ; null : rien trouvé.
+  c.choix = async () => {
+    clearTimeout(minuterie);
+    const n = ++numero, texte = champ.value.trim();
+    if (c.texte !== texte) {
+      try {
+        const trouvees = await chercherTexte(texte);
+        if (n !== numero || champ.value.trim() !== texte) return undefined;
+        Object.assign(c, { propositions: trouvees, texte, actif: 0 });
+      } catch {
+        if (n !== numero) return undefined;
+        c.propositions = [];
+      }
+    }
+    return c.propositions[Math.max(0, c.actif)] || null;
+  };
+  return c;
 }
 
+/* ---------- Décrire son projet : Terroir lit la phrase, puis cherche où ouvrir ---------- */
+
+const texteProjet = $("projet-texte"), champVille = $("ville-texte");
+let analyse = null, minuterieAnalyse, numeroAnalyse = 0, villeChoisie = null, villeAuto = false, activiteChoisie = null;
+
+const villes = combobox(champVille, $("ville-liste"), (texte) => chercherVilles(texte), (choix) => { villes.fermer(); choisirVille(choix); });
+function choisirVille(choix, auto = false) {
+  villeChoisie = choix;
+  villeAuto = auto;
+  champVille.value = choix.libelle;
+  $("projet-etat").textContent = "";
+}
+champVille.addEventListener("input", () => { villeChoisie = null; villeAuto = false; $("projet-etat").textContent = ""; });
+
+async function analyser(texte) {
+  if (analyse?.texte !== texte) analyse = { texte, r: await analyserProjet(texte) };
+  return analyse.r;
+}
+// Une activité choisie parmi les propositions l'emporte sur la lecture de la phrase.
+function montrerCompris(r) {
+  $("projet-compris").innerHTML = htmlCompris(activiteChoisie ? { ...r, activite: activiteChoisie.cle, libelle: activiteChoisie.libelle, avertissement: null } : r);
+}
+// Une ville lue dans la phrase n'est retenue que si la commune trouvée porte ce nom (« à 5 minutes de la gare » n'en est pas une).
+const simplifier = (t) => String(t || "").normalize("NFD").replace(/[^a-z]/gi, "").toLowerCase();
+async function communeNommee(nom) {
+  const [trouvee] = await chercherVilles(nom).catch(() => []);
+  return trouvee && simplifier(nom).startsWith(simplifier(trouvee.nomVille)) ? trouvee : null;
+}
+// La ville écrite dans la phrase (« … à Strasbourg ») remplit le champ Ville, sauf si on l'a déjà choisie soi-même.
+async function villeDuTexte(nom) {
+  const libre = () => !champVille.value.trim() || villeAuto;
+  if (!nom || !libre()) return;
+  const trouvee = await communeNommee(nom);
+  if (trouvee && libre()) choisirVille(trouvee, true);
+}
+
+texteProjet.addEventListener("input", () => {
+  $("projet-boite").classList.toggle("rempli", texteProjet.value.length > 0);
+  $("projet-etat").textContent = "";
+  activiteChoisie = null;
+  clearTimeout(minuterieAnalyse);
+  const numero = ++numeroAnalyse, texte = texteProjet.value.trim();
+  if (texte.length < 3) { $("projet-compris").innerHTML = ""; return; }
+  minuterieAnalyse = setTimeout(async () => {
+    try {
+      const r = await analyser(texte);
+      if (numero !== numeroAnalyse) return;
+      montrerCompris(r);
+      villeDuTexte(r.ville);
+    } catch { /* l'envoi dira l'erreur */ }
+  }, 300);
+});
+// Entrée envoie, Maj+Entrée va à la ligne.
+texteProjet.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("projet-form").requestSubmit(); }
+});
+$("projet-compris").addEventListener("click", (e) => {
+  const bouton = e.target.closest("[data-activite]");
+  if (!bouton) return;
+  activiteChoisie = { cle: bouton.dataset.activite, libelle: bouton.dataset.libelle };
+  montrerCompris(analyse?.r || {});
+  (champVille.value.trim() ? $("projet-bouton") : champVille).focus();
+});
+
+function rendreBoutonProjet() {
+  $("projet-bouton").disabled = false;
+  $("projet-bouton-texte").textContent = "Trouver où ouvrir";
+}
+$("projet-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const bouton = $("projet-bouton"), etatProjet = $("projet-etat");
+  if (bouton.disabled) return;
+  const texte = texteProjet.value.trim();
+  if (!texte) { etatProjet.textContent = "Décrivez ce que vous voulez ouvrir, par exemple « une boulangerie artisanale »."; texteProjet.focus(); return; }
+  bouton.disabled = true;
+  $("projet-bouton-texte").textContent = "Un instant…";
+  clearTimeout(minuterieAnalyse);
+  numeroAnalyse++;
+  try {
+    const r = await analyser(texte);
+    montrerCompris(r);
+    const activite = activiteChoisie || (r.activite && { cle: r.activite, libelle: r.libelle });
+    if (!activite) { etatProjet.textContent = "Choisissez l'activité la plus proche ci-dessus, ou nommez le commerce."; return rendreBoutonProjet(); }
+    let ville = villeChoisie;
+    if (!ville && champVille.value.trim()) ville = await villes.choix();
+    if (!ville && r.ville) ville = await communeNommee(r.ville);
+    if (!ville) { etatProjet.textContent = "Dans quelle ville\u00a0? Tapez le nom de la commune."; champVille.focus(); return rendreBoutonProjet(); }
+    choisirVille(ville, villeAuto);
+    $("projet-bouton-texte").textContent = "Ouverture…";
+    const projet = await creerProjet(ville.commune, `${activite.libelle} à ${ville.nomVille}`, {
+      description: texte.slice(0, 500), activite: activite.cle, cuisine: activiteChoisie ? "" : (r.cuisine || []).join(",").slice(0, 60),
+      clientele: (r.clientele || []).slice(0, 5), gamme: r.gamme || "", lieu: r.lieu || "" });
+    // Sans « vue=carte » : la liste « Où ouvrir » reste visible à côté de la carte.
+    location.href = `app.html?projet=${projet.id}`;
+  } catch (erreur) {
+    etatProjet.textContent = `La recherche n'a pas pu être lancée : ${erreur.message} Réessayez dans un instant.`;
+    rendreBoutonProjet();
+  }
+});
+
+/* ---------- Tester une adresse précise : la carte s'ouvre sur le point noté ---------- */
+
+const champ = $("lanceur-texte"), boite = $("lanceur-champ");
+// Les fonctions sont relues à chaque appel : les tests peuvent les remplacer.
+const adresses = combobox(champ, $("lanceur-liste"), (texte) => chercher(texte), (choix) => lancer(choix));
 champ.addEventListener("input", () => {
   boite.classList.toggle("rempli", champ.value.length > 0);
   $("lanceur-etat").textContent = "";
-  // Les recherches en cours sont invalidées sans fermer la liste : elle ne clignote pas pendant la frappe.
-  // Les propositions affichées restent celles de leur texte (texteCherche) : Entrée relance si le texte a changé.
-  clearTimeout(minuterie);
-  const numero = ++numeroRecherche;
-  const texte = champ.value.trim();
-  if (texte.length < 2) { fermer(); propositions = []; texteCherche = ""; return; }
-  minuterie = setTimeout(async () => {
-    try {
-      const trouvees = await chercher(texte);
-      if (numero !== numeroRecherche || champ.value.trim() !== texte) return;
-      propositions = trouvees; texteCherche = texte;
-      actif = propositions.length ? 0 : -1;
-      montrer();
-    } catch { if (numero === numeroRecherche) fermer(); }
-  }, 200);
 });
-champ.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { e.preventDefault(); fermer(); return; }
-  if (liste.hidden) return;
-  if (!propositions.length) return;
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    actif = (actif + (e.key === "ArrowDown" ? 1 : -1) + propositions.length) % propositions.length;
-    montrer();
-  }
+$("montrer-adresse").addEventListener("click", () => {
+  const ouvrir = $("lanceur").hidden;
+  $("lanceur").hidden = !ouvrir;
+  $("montrer-adresse").setAttribute("aria-expanded", String(ouvrir));
+  if (ouvrir) { rebondir($("lanceur"), { y: 6 }); champ.focus(); }
 });
-champ.addEventListener("blur", () => { const selection = actif; fermer(); actif = selection; });
-liste.addEventListener("mousedown", (e) => {
-  const option = e.target.closest("[data-i]");
-  if (option) { e.preventDefault(); lancer(propositions[Number(option.dataset.i)]); }
-});
-
 $("lanceur").addEventListener("submit", async (e) => {
   e.preventDefault();
   if ($("lanceur-bouton").disabled) return;
-  clearTimeout(minuterie);
-  const numero = ++numeroRecherche;
-  const texte = champ.value.trim();
-  if (!texte) { $("lanceur-etat").textContent = "Tapez l'adresse d'un local ou le nom d'une commune."; champ.focus(); return; }
-  // Entrée sans choisir dans la liste : on prend la première proposition.
-  if (texteCherche !== texte) {
-    try {
-      const trouvees = await chercher(texte);
-      if (numero !== numeroRecherche || champ.value.trim() !== texte) return;
-      propositions = trouvees; texteCherche = texte; actif = 0;
-    } catch {
-      if (numero !== numeroRecherche) return;
-      propositions = [];
-    }
-  }
-  const choix = propositions[Math.max(0, actif)];
+  if (!champ.value.trim()) { $("lanceur-etat").textContent = "Tapez l'adresse d'un local ou le nom d'une commune."; champ.focus(); return; }
+  const choix = await adresses.choix();
+  if (choix === undefined) return;
   if (!choix) { $("lanceur-etat").textContent = "Rien trouvé pour cette recherche. Vérifiez l'orthographe."; return; }
   lancer(choix);
 });
@@ -98,7 +215,7 @@ $("lanceur").addEventListener("submit", async (e) => {
 // Une adresse s'ouvre sur la carte et y est testée tout de suite ; une ville s'ouvre en entier.
 async function lancer(choix) {
   if (!choix || $("lanceur-bouton").disabled) return;
-  fermer();
+  adresses.fermer();
   champ.value = choix.libelle;
   boite.classList.add("rempli");
   const bouton = $("lanceur-bouton");
@@ -116,21 +233,23 @@ async function lancer(choix) {
     $("lanceur-etat").textContent = `La recherche n'a pas pu être créée : ${erreur.message}`;
   }
 }
-// Retour arrière depuis la carte : la page revient du cache, le bouton doit être rendu.
+// Retour arrière depuis la carte : la page revient du cache, les boutons doivent être rendus.
 addEventListener("pageshow", (e) => {
   if (!e.persisted) return;
   $("lanceur-bouton").disabled = false;
   champ.disabled = false;
   $("lanceur-bouton-texte").textContent = "Tester une adresse";
   $("fiche-ouvrir").disabled = false;
+  rendreBoutonProjet();
 });
 
 // Exemples qui défilent dans le champ vide (d'après « Placeholders And Vanish Input », 21st.dev) :
 // un seul tour, et rien ne bouge tant que le champ a le focus.
-const EXEMPLES = ["12 rue du Sauvage, Mulhouse", "Place Kléber, Strasbourg", "Grand'Rue, Colmar", "Colmar", "Place de la Réunion, Mulhouse"];
+const EXEMPLES = ["Une boulangerie artisanale près des écoles", "Un restaurant japonais pas cher pour étudiants", "Un salon de coiffure",
+  "Une pharmacie", "Une salle de sport", "Une cave à vin haut de gamme"];
 let indexExemple = -1, tours = 0;
 function changerExemple() {
-  const el = $("lanceur-exemple");
+  const el = $("projet-exemple");
   indexExemple = (indexExemple + 1) % EXEMPLES.length;
   const texte = EXEMPLES[indexExemple];
   if (!el.textContent) { el.textContent = texte; return; }
@@ -140,10 +259,10 @@ function changerExemple() {
   });
 }
 if (!calme) {
-  champ.placeholder = "";
+  texteProjet.placeholder = "";
   changerExemple();
   const exemples = setInterval(() => {
-    if (champ.value || document.activeElement === champ || document.visibilityState !== "visible") return;
+    if (texteProjet.value || document.activeElement === texteProjet || document.visibilityState !== "visible") return;
     if (tours >= EXEMPLES.length) return;
     tours++;
     changerExemple();
@@ -388,7 +507,7 @@ const SCENES = {
 
 // En-tête : un filet apparaît dès que la page a défilé (observateur, pas d'écoute du défilement).
 new IntersectionObserver(([e]) => $("entete").classList.toggle("defile", !e.isIntersecting)).observe($("repere-haut"));
-document.querySelector(".entete-action").addEventListener("click", () => setTimeout(() => champ.focus({ preventScroll: true }), calme ? 0 : 450));
+document.querySelector(".entete-action").addEventListener("click", () => setTimeout(() => texteProjet.focus({ preventScroll: true }), calme ? 0 : 450));
 
 entrer(".ouverture [data-entree]", { pas: 0.08, y: 16 });
 revelerAuDefilement();

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Terroir · Où ouvrir votre commerce</title>
+  <meta name="description" content="Décrivez ce que vous voulez ouvrir : Terroir calcule où l'installer dans votre ville, d'après les clients à portée, les concurrents autour et l'animation des rues.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="__ORIGINE__/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:site_name" content="Terroir">
+  <meta property="og:title" content="Dites ce que vous voulez ouvrir, Terroir vous montre où">
+  <meta property="og:description" content="Boulangerie, coiffeur, restaurant… Terroir propose les meilleurs emplacements de la ville d'après les clients à portée et les concurrents autour. Gratuit, sans compte.">
+  <meta property="og:url" content="__ORIGINE__/">
+  <meta property="og:image" content="__ORIGINE__/partage.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Carte de Mulhouse avec des emplacements notés sur 10 par Terroir.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icone-180.png">
+  <link rel="manifest" href="/manifest.json">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Terroir", "url": "__ORIGINE__/",
+    "applicationCategory": "BusinessApplication", "operatingSystem": "Web", "inLanguage": "fr",
+    "description": "Décrivez votre projet de commerce : Terroir propose les meilleurs emplacements de la ville d'après les clients à portée et les concurrents autour.",
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}}</script>
+  <!-- Une transition interrompue (clic rapide, retour arrière) rejette ses promesses : on les fait taire. -->
+  <script>for (const t of ["pageswap", "pagereveal"]) addEventListener(t, (e) => { const v = e.viewTransition; if (v) for (const p of ["ready", "finished", "updateCallbackDone"]) v[p]?.catch(() => {}); });</script>
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+  <link rel="preconnect" href="https://data.geopf.fr" crossorigin>
+  <!-- La police de toute la page, demandée tout de suite plutôt qu'après la lecture du CSS. -->
+  <link rel="preload" href="./node_modules/@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+</head>
+<body class="accueil">
+  <div id="racine"></div>
+  <!-- Sans JavaScript (ou pour un robot qui ne l'exécute pas) : l'essentiel de la page, en clair. -->
+  <noscript>
+    <main class="sans-script">
+      <h1>Ouvrez votre commerce au bon endroit.</h1>
+      <p>Décrivez votre projet en une phrase : boulangerie, coiffeur, restaurant japonais… Terroir compare chaque rue de votre ville (clients à portée, concurrents autour, animation de la rue) et propose les meilleurs emplacements, avec une note sur 10 et ses raisons.</p>
+      <p>Gratuit et sans compte, pour toute commune de France métropolitaine. La note des restaurants a été vérifiée sur 296 vraies ouvertures.</p>
+      <p>Terroir a besoin de JavaScript pour afficher la carte et calculer les notes : activez-le pour commencer.</p>
+    </main>
+  </noscript>
+  <script type="module" src="/src/accueil/main.jsx"></script>
+</body>
+</html>

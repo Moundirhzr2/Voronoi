@@ -50,6 +50,24 @@ function retenirProjet(id, garder = true) {
   if (garder) ids.unshift(id);
   try { localStorage.setItem(CLE_PROJETS, JSON.stringify(ids.slice(0, 50))); } catch { /* navigation privée : le lien reste valable */ }
 }
+/* Projet décrit en une phrase : ce que Terroir en a compris, en étiquettes courtes (accueil et carte). */
+const LIBELLES_CLIENTELE = { etudiants: "Étudiants", actifs: "Salariés", familles: "Familles", seniors: "Seniors", touristes: "Touristes" };
+const LIBELLES_GAMME = { haut: "Haut de gamme", bas: "Petits prix" };
+const LIBELLES_LIEU = { passage: "Lieu de passage", quartier: "Clientèle de quartier" };
+const analyserProjet = (texte) => envoyerJson("/api/projet/analyser", "POST", { texte });
+function pucesProjet(p, libelle) {
+  const cuisines = (Array.isArray(p.cuisine) ? p.cuisine : String(p.cuisine || "").split(",")).map((c) => c.trim()).filter(Boolean);
+  return [libelle, cuisines.length && `Cuisine ${nomCuisine(cuisines[0])}`, ...(p.clientele || []).map((c) => LIBELLES_CLIENTELE[c] || c),
+    LIBELLES_GAMME[p.gamme], LIBELLES_LIEU[p.lieu]].filter(Boolean);
+}
+// Les étiquettes de ce qui a été compris, ou les activités proches quand rien n'a été reconnu.
+function htmlCompris(r) {
+  if (r.activite) return `<span class="compris-titre">Compris</span>${pucesProjet(r, r.libelle).map((t) => `<span class="compris-puce">${echapper(t)}</span>`).join("")}`
+    + (r.avertissement ? `<span class="compris-note">${echapper(r.avertissement)}</span>` : "");
+  if (r.alternatives?.length) return `<span class="compris-titre">Vouliez-vous dire</span>${r.alternatives.map((a) =>
+    `<button type="button" class="puce" data-activite="${echapper(a.cle)}" data-libelle="${echapper(a.libelle)}">${echapper(a.libelle)}</button>`).join("")}`;
+  return `<span class="compris-note">Activité non reconnue. Nommez le commerce : boulangerie, coiffeur, restaurant japonais…</span>`;
+}
 async function creerProjet(ville, nom, extra = {}) {
   const projet = await envoyerJson("/api/projets", "POST", { nom, ville, ...extra });
   retenirProjet(projet.id);

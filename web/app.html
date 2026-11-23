@@ -40,7 +40,28 @@
 
       <section class="resultat-mobile" id="resultat-mobile" aria-live="polite" aria-label="Résultat" hidden></section>
 
-      <fieldset class="concept" data-entree>
+      <!-- Votre projet : décrit en une phrase, compris par Terroir, modifiable à tout moment. -->
+      <section class="projet-carte" id="projet-carte" data-entree aria-labelledby="projet-carte-titre">
+        <div class="projet-carte-tete">
+          <h2 id="projet-carte-titre">Votre projet</h2>
+          <button type="button" class="bouton-lien" id="projet-modifier" aria-expanded="false" aria-controls="projet-editeur">Modifier</button>
+        </div>
+        <p class="projet-description" id="projet-description"></p>
+        <ul class="projet-puces" id="projet-puces" aria-label="Ce que Terroir a compris"></ul>
+        <p class="projet-avertissement" id="projet-avertissement" hidden></p>
+        <form class="projet-editeur" id="projet-editeur" hidden>
+          <label for="projet-texte">Décrivez ce que vous voulez ouvrir</label>
+          <textarea id="projet-texte" name="description" rows="3" maxlength="500" spellcheck="true"
+                    placeholder="Une boulangerie artisanale près des écoles…"></textarea>
+          <p class="compris" id="projet-comprehension" aria-live="polite"></p>
+          <div class="projet-editeur-actions">
+            <button type="submit" class="bouton" id="projet-valider">Trouver où ouvrir</button>
+            <button type="button" class="bouton-lien" id="projet-annuler">Annuler</button>
+          </div>
+        </form>
+      </section>
+
+      <fieldset class="concept" id="concept-champ" data-entree>
         <legend>Quel restaurant voulez-vous ouvrir ?</legend>
         <div class="segments" id="concept">
           <label><input type="radio" name="concept" value="passage" checked><span><strong>Dans un lieu de passage</strong>Centre, gare, rues commerçantes</span></label>
@@ -165,7 +186,7 @@
       <!-- Téléphone : la légende n'a pas la place, ce bouton allume la carte des notes. -->
       <button type="button" class="bascule-notes" id="bascule-notes" aria-pressed="false"><i class="ph ph-squares-four" aria-hidden="true"></i><span>Carte des notes</span><span class="mini-degrade" aria-hidden="true"></span></button>
 
-      <p class="astuce" id="astuce"><i class="ph ph-cursor-click" aria-hidden="true"></i>Cliquez sur la carte pour noter un endroit, ou sur un restaurant pour voir ses concurrents.</p>
+      <p class="astuce" id="astuce"><i class="ph ph-cursor-click" aria-hidden="true"></i><span id="astuce-texte">Cliquez sur la carte pour noter un endroit, ou sur un restaurant pour voir ses concurrents.</span></p>
 
       <div class="legende" data-entree>
         <button type="button" class="legende-tete" id="legende-tete" aria-expanded="true" aria-controls="legende-corps">
@@ -190,17 +211,19 @@
         </fieldset>
         <fieldset class="legende-filtres" id="filtres-carte">
           <legend class="visuellement-cache">Afficher sur la carte</legend>
-          <label><input type="checkbox" value="restaurant" checked><span class="sym" style="background:#2b1519"></span>Restaurants</label>
-          <label><input type="checkbox" value="fast_food" checked><span class="sym" style="background:#b2453a"></span>Restauration rapide</label>
-          <label><input type="checkbox" value="cafe" checked><span class="sym" style="background:#c9a46a"></span>Cafés</label>
-          <label><input type="checkbox" value="epicerie" checked><span class="sym" style="background:#5f8f4e"></span>Épiceries</label>
+          <label class="filtre-rivaux" id="filtre-rivaux" hidden><input type="checkbox" value="rivaux" checked><span class="sym sym-rival"></span><span id="libelle-rivaux">Concurrents</span></label>
+          <label class="filtre-resto"><input type="checkbox" value="restaurant" checked><span class="sym" style="background:#2b1519"></span>Restaurants</label>
+          <label class="filtre-resto"><input type="checkbox" value="fast_food" checked><span class="sym" style="background:#b2453a"></span>Restauration rapide</label>
+          <label class="filtre-resto"><input type="checkbox" value="cafe" checked><span class="sym" style="background:#c9a46a"></span>Cafés</label>
+          <label class="filtre-resto"><input type="checkbox" value="epicerie" checked><span class="sym" style="background:#5f8f4e"></span>Épiceries</label>
           <label><input type="checkbox" value="locaux" checked><span class="sym sym-local"></span>Locaux libres</label>
         </fieldset>
         <ul class="legende-symboles">
           <li><span class="sym sym-essai">7,5</span>Points testés</li>
           <li><span class="sym sym-adresse"></span>Vos adresses</li>
           <li><span class="sym sym-suggestion">1</span>Meilleurs coins</li>
-          <li><span class="sym sym-reseau"></span>Vos restaurants</li>
+          <li id="legende-reseau"><span class="sym sym-reseau"></span>Vos restaurants</li>
+          <li id="legende-cellule" hidden><span class="sym sym-cellule"></span>Votre zone (Voronoï) : vous y seriez le plus proche</li>
           <li><span class="sym sym-concurrence"></span>Zone des concurrents comptés</li>
         </ul>
         </div>

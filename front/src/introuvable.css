@@ -1,0 +1,4 @@
+/* Page introuvable : HTML statique, mêmes styles que l'accueil. */
+@import "./styles/polices.css";
+@import "./styles/style.css";
+@import "./accueil/accueil.css";

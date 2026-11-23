@@ -16,6 +16,7 @@ const etat = {
   selection: null,        // { genre: "adresse" | "suggestion" | "point", cle }
   apercu: null,           // point cliqué, pas encore gardé
   focus: null,            // lieu cliqué (restaurant, épicerie, local) et ses concurrents proches
+  opportunites: null,     // mode projet : profil de l'activité, concurrents directs et suggestions du moteur
   version: 0,             // numéro de réglage : une réponse périmée est ignorée
 };
 
@@ -91,7 +92,9 @@ function dessinerZone(ev) {
   // Carte pas encore prête (adresse venue de l'accueil) : on dessine dès qu'elle l'est, si la sélection n'a pas changé.
   if (!carte.getSource("cellule")) { carteChargee.then(() => { if (zoneCourante === z) dessinerZone(ev); }); return; }
   // Le cercle de 300 m est la zone dont parlent les chiffres (commerces, arrêts) : c'est lui qu'on montre.
-  source(carte, "cellule", ev ? cercle(ev.lat, ev.lon, 300) : vide);
+  // En mode projet, la cellule de Voronoï : les habitants pour qui ce lieu serait le plus proche de son activité.
+  source(carte, "cellule", !ev ? vide : modeProjet() && ev.cellule?.coordinates?.length
+    ? { type: "Feature", geometry: ev.cellule, properties: {} } : cercle(ev.lat, ev.lon, 300));
   source(carte, "capture", vide);
   dessinerZoneConcurrence();
 }
@@ -119,13 +122,34 @@ function parametresAnalyse() {
     rayon: p.rayon, concept: p.concept, reseau: p.reseau.map(({ lat, lon }) => ({ lat, lon })) };
 }
 
+/* ---------- Mode projet : le client a décrit son activité ---------- */
+
+// Avec une activité décrite, le moteur d'opportunité (modèle de Huff + critères) remplace les scores propres aux restaurants.
+const modeProjet = () => Boolean(etat.projet?.activite);
+function parametresProjet() {
+  const p = etat.projet;
+  return { activite: p.activite, cuisine: (p.cuisine || "").split(",").map((c) => c.trim()).filter(Boolean),
+    clientele: p.clientele || [], gamme: p.gamme || "", lieu: p.lieu || "" };
+}
+function requeteProjet() {
+  const p = parametresProjet(), params = new URLSearchParams({ activite: p.activite });
+  for (const c of p.cuisine) params.append("cuisine", c);
+  for (const c of p.clientele) params.append("clientele", c);
+  if (p.gamme) params.set("gamme", p.gamme);
+  if (p.lieu) params.set("lieu", p.lieu);
+  return params;
+}
+// Le moteur parle de « note » ; le reste de l'interface lit « percentile » et « rayon_vide ».
+const normaliserOpportunite = (p) => ({ ...p, percentile: p.note, rayon_vide: p.plus_proche ?? null });
+
 async function evaluer(points) {
-  const ville = etat.projet.ville, parametres = parametresAnalyse();
+  const ville = etat.projet.ville, projet = modeProjet(), parametres = projet ? parametresProjet() : parametresAnalyse();
+  const adresse = projet ? `/api/villes/${ville}/opportunites/evaluer` : `/api/villes/${ville}/evaluer`;
   const resultats = [];
   for (let i = 0; i < points.length; i += 50) {
-    const r = await envoyerJson(`/api/villes/${ville}/evaluer`, "POST",
+    const r = await envoyerJson(adresse, "POST",
       { points: points.slice(i, i + 50).map(({ lat, lon }) => ({ lat, lon })), ...parametres });
-    resultats.push(...r.points);
+    resultats.push(...(projet ? r.points.map(normaliserOpportunite) : r.points));
   }
   return resultats;
 }
@@ -203,7 +227,10 @@ async function ouvrirProjet() {
     return;
   }
   retenirProjet(etat.projet.id);
-  document.querySelectorAll(".panneau input, .panneau select, #partager").forEach((el) => { el.disabled = false; });
+  document.querySelectorAll(".panneau input, .panneau select, .panneau textarea, #partager").forEach((el) => { el.disabled = false; });
+  afficherProjet();
+  // Un projet décrit s'ouvre sur « Où ouvrir », la ville colorée par la note d'opportunité (sauf choix contraire déjà fait).
+  if (modeProjet()) { montrerOnglet("suggestions"); if (!fondRetenu) fond = "notes"; }
   etat.types = new Set(etat.projet.types);
   etat.projet.concept ||= "passage";
   document.querySelector(`input[name="concept"][value="${etat.projet.concept}"]`).checked = true;
@@ -368,7 +395,14 @@ function resumerConcurrence() {
 }
 
 function dessinerConcurrents() {
-  if (etat.ville && carte.getSource("concurrents")) source(carte, "concurrents", concurrentsGeojson(etat.ville.concurrents, etat.types, etat.projet.cuisine));
+  if (!etat.ville || !carte.getSource("concurrents")) return;
+  if (modeProjet()) {
+    const libelle = etat.opportunites?.profil?.libelle || "Concurrent";
+    source(carte, "concurrents", { type: "FeatureCollection", features: (etat.opportunites?.concurrents || []).map((c, i) => ({ type: "Feature",
+      geometry: { type: "Point", coordinates: [c.lon, c.lat] }, properties: { i, nom: c.nom || libelle, amenity: libelle, cuisines: "[]", actif: true } })) });
+    return;
+  }
+  source(carte, "concurrents", concurrentsGeojson(etat.ville.concurrents, etat.types, etat.projet.cuisine));
 }
 
 $("types").addEventListener("click", (e) => {
@@ -654,13 +688,15 @@ const MOTS = { 4: "Très bon emplacement", 3: "Bon emplacement", 2: "Emplacement
 /* ---------- Concurrence : tous les restaurants comparables dans une zone réglable ---------- */
 
 const ZONE_DEFAUT = 500;
-const zoneConcurrence = () => etat.projet?.rayon_concurrence ?? ZONE_DEFAUT;
+// En mode projet, la zone et les concurrents sont ceux de l'activité décrite (profil du moteur d'opportunité).
+const zoneConcurrence = () => (modeProjet() && etat.opportunites?.profil?.rayon) || (etat.projet?.rayon_concurrence ?? ZONE_DEFAUT);
 // Distance en mètres : à l'échelle d'une ville, la projection équirectangulaire suffit largement.
 function distanceM(lat1, lon1, lat2, lon2) {
   const x = (lon2 - lon1) * 111320 * Math.cos(((lat1 + lat2) / 2) * (Math.PI / 180));
   return Math.hypot(x, (lat2 - lat1) * 110574);
 }
-const comparables = () => (etat.ville?.concurrents || []).filter((c) => correspond(c, etat.types, etat.projet.cuisine));
+const comparables = () => (modeProjet() ? etat.opportunites?.concurrents || []
+  : (etat.ville?.concurrents || []).filter((c) => correspond(c, etat.types, etat.projet.cuisine)));
 function concurrentsAutour(lat, lon, rayon = zoneConcurrence()) {
   return comparables().filter((c) => distanceM(lat, lon, c.lat, c.lon) <= rayon);
 }
@@ -718,7 +754,15 @@ function criteres(ev) {
   return lignes;
 }
 // Dans la fiche ouverte, la ligne « concurrence » porte son propre curseur : la zone se règle sans quitter la carte.
-const listePoints = (ev, avecZone = false) => `<ul class="criteres">${criteres(ev).map((c, i) =>
+const ICONES_RAISONS = { plus: "ph-check-circle", moins: "ph-warning-circle", neutre: "ph-minus-circle" };
+const GENRES_LUS = { plus: "Atout : ", moins: "Point faible : " }; // l'icône seule ne dit rien aux lecteurs d'écran
+const listeRaisons = (ev) => `<ul class="criteres">${(ev.raisons || []).map((r, i) =>
+  `<li class="critere critere-raison" data-genre="${echapper(r.genre)}" style="--i:${i}">
+    <i class="ph ${ICONES_RAISONS[r.genre] || "ph-minus-circle"}" aria-hidden="true"></i>
+    <span class="critere-titre"><span class="visuellement-cache">${GENRES_LUS[r.genre] || ""}</span>${echapper(r.titre)}</span><span class="critere-valeur"></span>
+    <span class="critere-texte">${echapper(r.texte)}</span>
+  </li>`).join("")}</ul>`;
+const listePoints = (ev, avecZone = false) => ev.raisons ? listeRaisons(ev) : `<ul class="criteres">${criteres(ev).map((c, i) =>
   `<li class="critere" data-cle="${c.cle || ""}" data-genre="${c.genre}" style="--i:${i}${c.barre == null ? "" : `;--n:${Math.max(3, Math.min(100, c.barre))}%`}"${
     c.cle === "concurrence" ? ` data-lat="${ev.lat}" data-lon="${ev.lon}" data-vide="${ev.rayon_vide ?? ""}"` : ""}>
     <i class="ph ${c.icone}" aria-hidden="true"></i>
@@ -768,12 +812,41 @@ function blocVerdict(ev) {
     </span>
     <span class="note-texte"><strong>${MOTS[v.niveau]}</strong>meilleur que ${pourcent(ev.percentile)} des emplacements de ${echapper(etat.ville.nom)}</span>
   </div>
-  <p class="note-base">${etat.projet.concept === "quartier"
+  <p class="note-base">${modeProjet() ? baseProjet() : etat.projet.concept === "quartier"
     ? "Pour un restaurant de quartier, la note compte surtout les habitants qui vous auraient comme restaurant le plus proche."
     : "Pour un lieu de passage, la note compte surtout l'animation de la rue. Les restaurants voisins en font souvent partie."}</p>`;
 }
 
+// Ce que la note regarde le plus, d'après les poids du profil de l'activité.
+const LIBELLES_POIDS = { demande: "les clients à portée (modèle de Huff)", passage: "l'animation de la rue", actifs: "les salariés des bureaux voisins",
+  etudiants: "les étudiants", complements: "les commerces qui amènent des clients", pole: "les commerces du même type qui forment un pôle" };
+function baseProjet() {
+  const profil = etat.opportunites?.profil;
+  if (!profil) return "La note compare cet endroit à tous les emplacements de la ville pour votre projet.";
+  const principaux = Object.entries(profil.poids || {}).filter(([cle, poids]) => poids > 0 && LIBELLES_POIDS[cle])
+    .sort((a, b) => b[1] - a[1]).slice(0, 2).map(([cle]) => LIBELLES_POIDS[cle]);
+  return `Pour ce projet (${profil.libelle.toLowerCase()}), la note compte surtout ${principaux.join(" et ")}.`;
+}
+const nomProche = (c) => (Array.isArray(c) ? c[0] : c.nom) || "Sans nom";
+const distanceProche = (c) => (Array.isArray(c) ? c[1] : c.distance ?? c.d);
+function detailsOpportunite(ev) {
+  const rayon = etat.opportunites?.profil?.rayon ?? 500;
+  const entier = (x) => (x == null || !Number.isFinite(x) ? "–" : nombre.format(Math.round(x)));
+  const lignes = [
+    ["Clients potentiels (modèle de Huff)", ev.demande == null ? "–" : `≈ ${entier(ev.demande)}`],
+    ["Habitants pour qui vous seriez le plus proche (Voronoï)", entier(ev.voronoi)],
+    [`Habitants à moins de ${metres(rayon)}`, entier(ev.habitants_zone)],
+    [`Concurrents directs à moins de ${metres(rayon)}`, entier(ev.concurrents_zone ?? 0)],
+  ];
+  const proches = (ev.noms_proches || []).slice(0, 3);
+  return `<details class="details-eval"><summary>Voir le détail</summary>
+    <dl class="eval-chiffres">${lignes.map(([l, v]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join("")}</dl>
+    ${proches.length ? `<h3>Concurrents les plus proches</h3><ul class="touches">${proches.map((c) => `<li><span translate="no">${echapper(nomProche(c))}</span><span>${distanceProche(c) == null ? "" : metres(distanceProche(c))}</span></li>`).join("")}</ul>` : ""}
+  </details>`;
+}
+
 function detailsEvaluation(ev) {
+  if (ev.raisons) return detailsOpportunite(ev);
   const lignes = [
     ["Note « restaurant de passage »", `${noteSur10(ev.percentile_passage)}/10`],
     ["Note « restaurant de quartier »", `${noteSur10(ev.percentile_quartier)}/10`],
@@ -804,12 +877,12 @@ function contenuBulle(ev) {
     <div class="eval-actions">
       <button type="button" class="bouton" data-action="garder"><i class="ph ph-bookmark-simple" aria-hidden="true"></i>Garder cette adresse</button>
       <a class="bouton-discret" data-action="annonces" target="_blank" rel="noopener" href="${lienAnnonces(ev)}"><i class="ph ph-magnifying-glass" aria-hidden="true"></i>Chercher des locaux à louer ici</a>
-      <button type="button" class="bouton-lien" data-action="reseau">C'est déjà un de mes restaurants</button>
+      ${modeProjet() ? "" : `<button type="button" class="bouton-lien" data-action="reseau">C'est déjà un de mes restaurants</button>`}
     </div>`;
   // L'adresse arrive parfois après coup : le lien d'annonces suit.
   div.querySelector('[data-action="annonces"]').addEventListener("click", (e) => { e.currentTarget.href = lienAnnonces(etat.apercu ?? ev); });
   div.querySelector('[data-action="garder"]').addEventListener("click", () => garderApercu());
-  div.querySelector('[data-action="reseau"]').addEventListener("click", () => ajouterAuReseau(ev));
+  div.querySelector('[data-action="reseau"]')?.addEventListener("click", () => ajouterAuReseau(ev));
   return div;
 }
 
@@ -982,6 +1055,7 @@ function dessinerMarqueursAdresses() {
 
 async function suggerer() {
   if (!etat.ville) return;
+  if (modeProjet()) return suggererProjet();
   const version = etat.version;
   const p = etat.projet;
   const params = new URLSearchParams();
@@ -1011,6 +1085,32 @@ async function suggerer() {
   }
 }
 
+async function suggererProjet() {
+  const version = etat.version;
+  const numero = (suggerer.numero = (suggerer.numero || 0) + 1);
+  if ($("suggestions").contains(document.activeElement)) $("onglet-suggestions").focus({ preventScroll: true });
+  if (etat.selection?.genre === "suggestion") effacerSelection();
+  etat.suggestions = null;
+  dessinerMarqueursSuggestions();
+  afficherSquelettes("suggestions", etat.projet.n || 5);
+  try {
+    const r = await lireJson(`/api/villes/${etat.projet.ville}/opportunites?${requeteProjet()}&n=${etat.projet.n || 5}`);
+    if (numero !== suggerer.numero || version !== etat.version) return;
+    etat.opportunites = r;
+    etat.suggestions = { sites: r.sites.map(normaliserOpportunite) };
+    const n = r.concurrents.length;
+    $("ville-etat").textContent = `${etat.ville.nom} · ${nombre.format(etat.ville.residents_commune)} habitants · ${nombre.format(n)} ${n > 1 ? "concurrents directs" : "concurrent direct"} (${r.profil.libelle.toLowerCase()})`;
+    afficherProjet();
+    dessinerConcurrents();
+    afficherSuggestions();
+  } catch (erreur) {
+    if (numero !== suggerer.numero || version !== etat.version) return;
+    $("suggestions").innerHTML = "";
+    $("suggestions-etat").innerHTML = `<div class="message erreur" role="alert"><strong>Les emplacements n'ont pas pu être calculés.</strong>${echapper(erreur.message)}<br><button type="button" class="bouton">Réessayer</button></div>`;
+    $("suggestions-etat").querySelector("button").addEventListener("click", suggerer);
+  }
+}
+
 function afficherSquelettes(liste, n) {
   $(`${liste}-etat`).innerHTML = "";
   $(liste).innerHTML = Array.from({ length: n }, () => `<li class="squelette" aria-hidden="true"></li>`).join("");
@@ -1018,6 +1118,7 @@ function afficherSquelettes(liste, n) {
 
 function afficherSuggestions() {
   const { sites } = etat.suggestions;
+  if (modeProjet()) { afficherSuggestionsProjet(sites); return; }
   const quartier = etat.projet.concept === "quartier";
   $("suggestions-aide").textContent = quartier
     ? `Les ${sites.length} coins de ${etat.ville.nom} où beaucoup d'habitants n'ont pas de restaurant près de chez eux.`
@@ -1046,6 +1147,31 @@ function afficherSuggestions() {
   if (etat.selection?.genre === "suggestion") selectionner("suggestion", etat.selection.cle, false);
 }
 
+// Mode projet : chaque coin proposé dit pourquoi, et signale un local probablement libre tout près.
+function afficherSuggestionsProjet(sites) {
+  const profil = etat.opportunites?.profil || {}, rayon = profil.rayon ?? 500;
+  $("suggestions-aide").textContent = `Les ${sites.length} meilleurs emplacements de ${etat.ville.nom} pour votre projet (${(profil.libelle || "").toLowerCase()}). `
+    + "Chaque note combine les clients à portée (modèle de Huff), la concurrence directe, le passage et les commerces voisins.";
+  $("suggestions-etat").innerHTML = sites.length ? "" : `<div class="message"><strong>Aucun emplacement à proposer.</strong>Essayez une description plus générale, par exemple sans type de cuisine.</div>`;
+  $("suggestions").innerHTML = sites.map((s, i) => `<li class="fiche" style="--i:${i}" data-i="${i}" aria-current="${estSelection("suggestion", i)}">
+    <button type="button" class="fiche-tete fiche-tete-rang" aria-expanded="${estSelection("suggestion", i)}" aria-controls="sugg-${i}">
+      <span class="fiche-rang">${i + 1}</span>
+      <span class="fiche-score">${noteSur10(s.percentile ?? 0)}<small>/10</small></span>
+      <span class="fiche-barre" style="width:${Math.max(3, s.percentile ?? 0)}%"></span>
+      <span class="fiche-meta">${s.demande == null ? "" : `≈ ${nombre.format(Math.round(s.demande))} clients potentiels · `}${s.concurrents_zone ? accord(s.concurrents_zone, "concurrent") : "aucun concurrent"} à moins de ${metres(rayon)}${s.local ? " · local libre" : ""}</span>
+    </button>
+    <div class="fiche-detail" id="sugg-${i}">
+      ${s.local ? `<p class="local-info"><i class="ph ph-storefront" aria-hidden="true"></i><span><strong>Local probablement libre ici</strong>${echapper(libelleLocal(s.local))}. ${echapper(histoireLocal(s.local))} À vérifier sur place.</span></p>` : ""}
+      ${listePoints(s)}
+      ${detailsEvaluation(s)}
+      <button type="button" class="bouton" data-action="garder"><i class="ph ph-bookmark-simple" aria-hidden="true"></i>Garder ce coin</button>
+    </div>
+  </li>`).join("");
+  animerNouveaux($("suggestions"));
+  dessinerMarqueursSuggestions();
+  if (etat.selection?.genre === "suggestion") selectionner("suggestion", etat.selection.cle, false);
+}
+
 $("suggestions").addEventListener("click", async (e) => {
   const fiche = e.target.closest(".fiche");
   if (!fiche) return;
@@ -1057,8 +1183,8 @@ $("suggestions").addEventListener("click", async (e) => {
     bouton.disabled = true;
     const s = etat.suggestions.sites[i];
     try {
-      const libelle = await adresseProche(s.lat, s.lon);
-      garder({ lat: s.lat, lon: s.lon, libelle: `Zone ${libelle}` });
+      const libelle = s.local ? libelleLocal(s.local) : `Zone ${await adresseProche(s.lat, s.lon)}`;
+      garder({ lat: s.lat, lon: s.lon, libelle }, modeProjet() ? { ...s, version: etat.version } : undefined);
     } finally { bouton.disabled = false; }
   }
 });
@@ -1066,7 +1192,8 @@ $("suggestions").addEventListener("click", async (e) => {
 function dessinerMarqueursSuggestions() {
   marqueursSuggestions.forEach((m) => m.remove());
   marqueursSuggestions = (etat.suggestions?.sites ?? []).map((s, i) => {
-    const el = pastille("suggestion", String(i + 1), `Suggestion ${i + 1} : ${nombre.format(s.population_nette)} clients potentiels`);
+    const el = pastille("suggestion", String(i + 1), s.population_nette == null
+      ? `Emplacement ${i + 1} : note ${noteSur10(s.percentile ?? 0)} sur 10` : `Suggestion ${i + 1} : ${nombre.format(s.population_nette)} clients potentiels`);
     el.setAttribute("aria-current", String(estSelection("suggestion", i)));
     el.addEventListener("click", (e) => { e.stopPropagation(); basculerPanneau(true); montrerOnglet("suggestions"); selectionner("suggestion", i, true); });
     eclore(el, 120 + i * 70);
@@ -1128,6 +1255,12 @@ $("locaux").addEventListener("click", (e) => {
 function appliquerFiltresCarte() {
   if (!carte.getLayer("concurrents")) return;
   const coches = new Set([...document.querySelectorAll("#filtres-carte input:checked")].map((c) => c.value));
+  if (modeProjet()) {
+    carte.setFilter("concurrents", coches.has("rivaux") ? null : ["==", ["get", "i"], -1]);
+    carte.setLayoutProperty("epiceries", "visibility", "none");
+    carte.setLayoutProperty("locaux", "visibility", coches.has("locaux") ? "visible" : "none");
+    return;
+  }
   const genres = ["restaurant", "fast_food", "cafe"].filter((g) => coches.has(g));
   carte.setFilter("concurrents", ["any", ["in", ["get", "amenity"], ["literal", genres]],
     ...(coches.has("restaurant") ? [["!", ["in", ["get", "amenity"], ["literal", ["fast_food", "cafe"]]]]] : [])]);
@@ -1380,8 +1513,8 @@ function afficherToast(texte, action, rappel) {
 
 /* ---------- Colorer la ville : note de chaque carreau, ou habitants ---------- */
 
-let fond = "aucun";
-try { fond = localStorage.getItem("terroir.fond") || "aucun"; } catch { /* stockage indisponible : rien d'allumé */ }
+let fond = "aucun", fondRetenu = false;
+try { fondRetenu = Boolean(localStorage.getItem("terroir.fond")); fond = localStorage.getItem("terroir.fond") || "aucun"; } catch { /* stockage indisponible : rien d'allumé */ }
 if (!["aucun", "notes", "habitants"].includes(fond)) fond = "aucun";
 const notesEnCache = new Map(); // paramètres d'analyse → carreaux notés, pour rebasculer sans attendre
 let numeroNotes = 0;
@@ -1398,7 +1531,7 @@ function parametresNotes() {
 // Les notes dépendent des réglages (concept, concurrents, réseau) : on les redemande quand ils changent.
 async function chargerNotes() {
   if (fond !== "notes" || !etat.ville || !carte.getSource("notes")) return;
-  const params = parametresNotes(), cle = `${etat.projet.ville}?${params}`;
+  const params = modeProjet() ? requeteProjet() : parametresNotes(), cle = `${modeProjet() ? "projet" : "notes"}:${etat.projet.ville}?${params}`;
   const numero = ++numeroNotes;
   const version = etat.version;
   let carreaux = notesEnCache.get(cle);
@@ -1406,7 +1539,7 @@ async function chargerNotes() {
   if (!carreaux) {
     $("legende-notes").classList.add("en-cours");
     try {
-      carreaux = (await lireJson(`/api/villes/${etat.projet.ville}/notes?${params}`)).carreaux;
+      carreaux = (await lireJson(`/api/villes/${etat.projet.ville}/${modeProjet() ? "opportunites/carreaux" : "notes"}?${params}`)).carreaux;
     } catch (erreur) {
       if (numero === numeroNotes) afficherToast(`La carte des notes n'a pas pu être calculée : ${erreur.message}`);
       return;
@@ -1422,7 +1555,7 @@ function appliquerFond() {
   for (const r of document.querySelectorAll('input[name="fond"]')) r.checked = r.value === fond;
   $("legende-notes").hidden = fond !== "notes";
   $("legende-habitants").hidden = fond !== "habitants";
-  $("legende-notes-titre").textContent = etat.projet?.concept === "quartier" ? "Note de quartier" : "Note de passage";
+  $("legende-notes-titre").textContent = modeProjet() ? "Note d'opportunité" : etat.projet?.concept === "quartier" ? "Note de quartier" : "Note de passage";
   $("bascule-notes").setAttribute("aria-pressed", String(fond === "notes"));
   if (!carte.getLayer("notes")) return;
   carte.setLayoutProperty("carreaux", "visibility", fond === "habitants" ? "visible" : "none");
@@ -1457,6 +1590,7 @@ function exporterAdresses() {
   const score = (a) => etat.evaluations.get(a.id)?.percentile ?? -1;
   const tries = [...adresses].sort((a, b) => (a.statut === "ecarte") - (b.statut === "ecarte") || score(b) - score(a));
   const sur10 = (p) => (p == null ? null : Math.min(9.9, p / 10));
+  if (modeProjet()) return exporterProjet(tries, sur10);
   const lignes = [["Adresse", "Note sur 10", "Note de passage", "Note de quartier", `Concurrents à moins de ${zoneConcurrence()} m`,
     "Concurrent le plus proche (m)", "Commerces à 300 m", "Arrêts à 300 m", "Statut", "Vos notes", "Latitude", "Longitude"].map(texteCsv)];
   for (const a of tries) {
@@ -1466,6 +1600,9 @@ function exporterAdresses() {
       ev?.rayon_vide == null ? "" : String(Math.round(ev.rayon_vide)), String(ev?.activite?.commerce ?? ""),
       String(ev?.activite?.transport ?? ""), texteCsv(STATUTS_EXPORT[a.statut]), texteCsv(a.note), nombreCsv(a.lat, 6), nombreCsv(a.lon, 6)]);
   }
+  telechargerCsv(lignes, tries.length);
+}
+function telechargerCsv(lignes, nombreAdresses) {
   const contenu = "\ufeff" + lignes.map((l) => l.join(";")).join("\r\n") + "\r\n";
   const nom = (etat.projet.nom || "Terroir").replace(/[\\/:*?"<>|]+/g, "-").trim().slice(0, 80) || "Terroir";
   const lien = document.createElement("a");
@@ -1475,7 +1612,18 @@ function exporterAdresses() {
   lien.click();
   lien.remove();
   setTimeout(() => URL.revokeObjectURL(lien.href), 2000);
-  afficherToast(`${accord(adresses.length, "adresse exportée", "adresses exportées")} dans un fichier CSV.`);
+  afficherToast(`${accord(nombreAdresses, "adresse exportée", "adresses exportées")} dans un fichier CSV.`);
+}
+function exporterProjet(tries, sur10) {
+  const rayon = etat.opportunites?.profil?.rayon ?? 500, entier = (x) => (x == null || !Number.isFinite(x) ? "" : String(Math.round(x)));
+  const lignes = [["Adresse", "Note sur 10", "Clients potentiels (modèle de Huff)", `Concurrents directs à moins de ${rayon} m`,
+    "Concurrent le plus proche (m)", `Habitants à moins de ${rayon} m`, "Statut", "Vos notes", "Latitude", "Longitude"].map(texteCsv)];
+  for (const a of tries) {
+    const ev = etat.evaluations.get(a.id);
+    lignes.push([texteCsv(a.libelle), nombreCsv(sur10(ev?.percentile)), entier(ev?.demande), entier(ev?.concurrents_zone), entier(ev?.plus_proche),
+      entier(ev?.habitants_zone), texteCsv(STATUTS_EXPORT[a.statut]), texteCsv(a.note), nombreCsv(a.lat, 6), nombreCsv(a.lon, 6)]);
+  }
+  telechargerCsv(lignes, tries.length);
 }
 $("exporter-adresses").addEventListener("click", exporterAdresses);
 
@@ -1523,6 +1671,8 @@ addEventListener("keydown", (e) => {
 const typeResto = (c) => [LIBELLES_TYPES[c.amenity] || c.amenity, ...(c.cuisines || []).slice(0, 2).map(nomCuisine)].join(", ");
 const lieuResto = (c) => ({ genre: "resto", donnee: c, lat: c.lat, lon: c.lon, nom: c.nom || "Établissement sans nom", type: typeResto(c) });
 const lieuEpicerie = (e) => ({ genre: "epicerie", donnee: e, lat: e.lat, lon: e.lon, nom: e.nom || "Épicerie", type: "Épicerie, supérette" });
+const lieuRival = (c) => ({ genre: "rival", donnee: c, lat: c.lat, lon: c.lon, nom: c.nom || etat.opportunites?.profil?.libelle || "Concurrent",
+  type: etat.opportunites?.profil?.libelle || "Concurrent" });
 const lieuLocal = (l) => ({ genre: "local", donnee: l, lat: l.lat, lon: l.lon, nom: libelleLocal(l), type: "Local probablement libre", info: histoireLocal(l) });
 
 // Le lieu sous le curseur, avec quelques pixels de marge pour viser facilement un petit point.
@@ -1538,9 +1688,10 @@ function lieuSous(pt) {
     if (f.layer.id === "lieu" && etat.focus) return etat.focus.lieu;
     if (f.layer.id === "voisins" && etat.focus?.voisins[i]) {
       const voisin = etat.focus.voisins[i];
-      return voisin.genre === "epicerie" ? lieuEpicerie(voisin.c) : lieuResto(voisin.c);
+      return voisin.genre === "epicerie" ? lieuEpicerie(voisin.c) : voisin.genre === "rival" ? lieuRival(voisin.c) : lieuResto(voisin.c);
     }
     if (f.layer.id === "locaux" && v.locaux?.[i]) return lieuLocal(v.locaux[i]);
+    if (f.layer.id === "concurrents" && modeProjet()) { const c = etat.opportunites?.concurrents?.[i]; if (c) return lieuRival(c); continue; }
     if (f.layer.id === "concurrents" && v.concurrents[i]) return lieuResto(v.concurrents[i]);
     if (f.layer.id === "epiceries" && v.epiceries?.[i]) return lieuEpicerie(v.epiceries[i]);
   }
@@ -1549,10 +1700,11 @@ function lieuSous(pt) {
 
 // Concurrents d'un lieu dans la zone réglée : les restaurants comparables (ou les autres épiceries), du plus proche au plus loin.
 function voisinsDe(lieu) {
-  const r = zoneConcurrence(), epicerie = lieu.genre === "epicerie";
-  return (epicerie ? etat.ville.epiceries || [] : comparables())
+  const r = zoneConcurrence(), epicerie = lieu.genre === "epicerie" && !modeProjet();
+  const genre = epicerie ? "epicerie" : modeProjet() ? "rival" : "resto";
+  return (epicerie ? etat.ville.epiceries || [] : modeProjet() ? etat.opportunites?.concurrents || [] : comparables())
     .filter((c) => c !== lieu.donnee)
-    .map((c) => ({ c, genre: epicerie ? "epicerie" : "resto", d: distanceM(lieu.lat, lieu.lon, c.lat, c.lon) }))
+    .map((c) => ({ c, genre, d: distanceM(lieu.lat, lieu.lon, c.lat, c.lon) }))
     .filter((x) => x.d <= r)
     .sort((a, b) => a.d - b.d);
 }
@@ -1593,7 +1745,7 @@ function listeVoisins(voisins) {
   const lignes = voisins.slice(0, MAX_VOISINS).map((x, i) => {
     const couleur = x.genre === "epicerie" ? COULEURS_LIEUX.epicerie : COULEURS_LIEUX[x.c.amenity] || COULEURS_LIEUX.restaurant;
     return `<li><button type="button" class="voisin" data-i="${i}"><span class="voisin-point" style="background:${couleur}"></span>
-      <span class="voisin-nom">${echapper(x.c.nom || "Sans nom")}<small>${echapper(x.genre === "epicerie" ? "Épicerie" : typeResto(x.c))}</small></span>
+      <span class="voisin-nom">${echapper(x.c.nom || "Sans nom")}<small>${echapper(x.genre === "epicerie" ? "Épicerie" : x.genre === "rival" ? etat.opportunites?.profil?.libelle || "Concurrent" : typeResto(x.c))}</small></span>
       <span class="voisin-distance">${metres(x.d)}</span></button></li>`;
   });
   if (voisins.length > MAX_VOISINS) lignes.push(`<li class="voisins-plus">et ${nombre.format(voisins.length - MAX_VOISINS)} autres, entourés sur la carte</li>`);
@@ -1664,6 +1816,102 @@ document.addEventListener("click", (e) => {
   focusLieu(voisin.genre === "epicerie" ? lieuEpicerie(voisin.c) : lieuResto(voisin.c));
   centrer(voisin.c.lat, voisin.c.lon);
 });
+
+/* ---------- Votre projet : description, compréhension, modification ---------- */
+
+let catalogue = null;
+const catalogueCharge = lireJson("/api/activites").then((c) => { catalogue = c; return c; }).catch(() => null);
+const libelleActivite = (cle) => catalogue?.activites?.find((a) => a.cle === cle)?.libelle || etat.opportunites?.profil?.libelle || cle;
+function afficherProjet() {
+  const p = etat.projet, projet = modeProjet(), profil = etat.opportunites?.profil;
+  $("projet-carte").classList.toggle("vide", !projet);
+  $("projet-description").textContent = p.description
+    || (projet ? "" : "Décrivez ce que vous voulez ouvrir : boulangerie, coiffeur, restaurant japonais… Terroir vous montre où l'installer.");
+  $("projet-puces").innerHTML = (projet ? pucesProjet(p, profil?.libelle || libelleActivite(p.activite)) : []).map((t) => `<li>${echapper(t)}</li>`).join("");
+  $("projet-avertissement").hidden = !profil?.avertissement;
+  $("projet-avertissement").textContent = profil?.avertissement || "";
+  $("projet-modifier").textContent = projet ? "Modifier" : "Décrire mon projet";
+  $("concept-champ").hidden = projet;
+  $("concurrence").hidden = projet;
+  $("onglet-reseau").hidden = projet;
+  $("onglet-suggestions").textContent = projet ? "Où ouvrir" : "Meilleurs coins";
+  document.querySelectorAll(".filtre-resto").forEach((el) => { el.hidden = projet; });
+  $("filtre-rivaux").hidden = !projet;
+  $("libelle-rivaux").textContent = profil ? `${profil.libelle} (concurrents)` : "Concurrents";
+  $("legende-reseau").hidden = projet;
+  $("legende-cellule").hidden = !projet;
+  $("astuce-texte").textContent = projet ? "Cliquez sur la carte pour noter un endroit, ou sur un concurrent pour voir ceux qui l'entourent."
+    : "Cliquez sur la carte pour noter un endroit, ou sur un restaurant pour voir ses concurrents.";
+  glisserIndicateur(ONGLETS.find((o) => $(`onglet-${o}`)?.getAttribute("aria-selected") === "true"), true);
+}
+function ouvrirEditeurProjet(ouvrir) {
+  $("projet-editeur").hidden = !ouvrir;
+  $("projet-modifier").setAttribute("aria-expanded", String(ouvrir));
+  if (!ouvrir) return;
+  $("projet-texte").value = etat.projet.description || "";
+  $("projet-comprehension").textContent = "";
+  $("projet-texte").focus();
+}
+$("projet-modifier").addEventListener("click", () => ouvrirEditeurProjet($("projet-editeur").hidden));
+$("projet-annuler").addEventListener("click", () => { ouvrirEditeurProjet(false); $("projet-modifier").focus(); });
+
+// Compréhension en direct : on montre ce que Terroir a compris avant de lancer le calcul.
+let minuterieAnalyseTexte, numeroAnalyseTexte = 0;
+$("projet-texte").addEventListener("input", () => {
+  clearTimeout(minuterieAnalyseTexte);
+  const numero = ++numeroAnalyseTexte, texte = $("projet-texte").value.trim();
+  if (texte.length < 4) { $("projet-comprehension").textContent = ""; return; }
+  minuterieAnalyseTexte = setTimeout(async () => {
+    try {
+      const r = await analyserProjet(texte);
+      if (numero !== numeroAnalyseTexte) return;
+      $("projet-comprehension").innerHTML = htmlCompris(r);
+    } catch { /* l'analyse finale, au clic, dira l'erreur */ }
+  }, 350);
+});
+function appliquerAnalyse(texte, r) {
+  // Un nom donné automatiquement (« Boulangerie à Mulhouse », « Recherche Mulhouse ») suit le nouveau projet ; un nom choisi reste.
+  const ville = etat.ville?.nom || "", nom = etat.projet.nom;
+  const automatique = nom === `Recherche ${ville}` || (etat.projet.activite && nom === `${libelleActivite(etat.projet.activite)} à ${ville}`);
+  Object.assign(etat.projet, { description: texte.slice(0, 500), activite: r.activite, cuisine: (r.cuisine || []).join(",").slice(0, 60),
+    clientele: (r.clientele || []).slice(0, 5), gamme: r.gamme || "", lieu: r.lieu || "" });
+  if (automatique && ville) {
+    etat.projet.nom = `${r.libelle || libelleActivite(r.activite)} à ${ville}`;
+    $("nom-projet").value = etat.projet.nom;
+    document.title = `${etat.projet.nom} · Terroir`;
+  }
+  etat.opportunites = null;
+  notesEnCache.clear();
+  ouvrirEditeurProjet(false);
+  afficherProjet();
+  enregistrer();
+  appliquerFiltresCarte();
+  dessinerConcurrents();
+  basculerPanneau(true);
+  montrerOnglet("suggestions");
+  reanalyser(true);
+}
+$("projet-comprehension").addEventListener("click", (e) => {
+  const bouton = e.target.closest("[data-activite]");
+  if (bouton) appliquerAnalyse($("projet-texte").value.trim(), { activite: bouton.dataset.activite });
+});
+$("projet-editeur").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const texte = $("projet-texte").value.trim(), bouton = $("projet-valider");
+  if (!texte) { $("projet-comprehension").textContent = "Décrivez votre activité en une phrase, par exemple « une boulangerie artisanale »."; return; }
+  if (bouton.disabled) return;
+  bouton.disabled = true;
+  clearTimeout(minuterieAnalyseTexte);
+  numeroAnalyseTexte++;
+  try {
+    const r = await analyserProjet(texte);
+    if (r.activite) appliquerAnalyse(texte, r);
+    else $("projet-comprehension").innerHTML = htmlCompris(r);
+  } catch (erreur) {
+    $("projet-comprehension").textContent = `L'analyse n'a pas abouti : ${erreur.message} Réessayez dans un instant.`;
+  } finally { bouton.disabled = false; }
+});
+catalogueCharge.then(() => { if (etat.projet) afficherProjet(); });
 
 /* ---------- Démarrage ---------- */
 

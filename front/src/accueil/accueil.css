@@ -1,0 +1,382 @@
+/* Accueil (DESIGN.md) : fond blanc, encre, un seul accent griotte, Inter, rayons doux et une seule ombre.
+   Une barre de recherche en pilule pour décrire le projet, une vraie carte à côté, puis de vraies captures du produit. */
+body.accueil { height: auto; background: var(--canvas); font-size: 16px; }
+.accueil main { max-width: 1280px; margin: 0 auto; padding: 0 40px; }
+html:has(body.accueil) { scroll-padding-top: 96px; }
+@media (prefers-reduced-motion: no-preference) { html:has(body.accueil) { scroll-behavior: smooth; } }
+.accueil h1, .accueil h2, .accueil h3 { margin: 0; color: var(--ink); text-wrap: balance; }
+.accueil h2 { font-size: clamp(28px, 2.7vw, 38px); font-weight: 600; line-height: 1.12; letter-spacing: -0.025em; }
+.section-tete { display: grid; gap: 10px; max-width: 640px; }
+.section-tete p { margin: 0; font-size: 18px; line-height: 1.55; color: var(--ink-3); text-wrap: pretty; }
+.accueil main.sans-script { max-width: 62ch; margin: 96px auto; padding: 0 24px; font-size: 17px; line-height: 1.6; }
+.sans-script h1 { margin-bottom: 20px; font-size: 40px; font-weight: 600; line-height: 1.1; letter-spacing: -0.03em; }
+
+/* Bouton principal : griotte, 8 px de rayon, 48 px de haut. */
+.bouton-principal { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 24px; border: 0; border-radius: var(--r-control);
+  background: var(--accent); color: #fff; font: 600 16px/1 var(--sans); text-decoration: none; white-space: nowrap; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color .2s var(--ease), scale .15s var(--ease); }
+.bouton-principal:hover { background: var(--accent-fonce); }
+.bouton-principal:active { scale: .98; }
+.bouton-principal:disabled { opacity: .5; cursor: progress; }
+.bouton-principal svg { flex: none; font-size: 18px; }
+/* Lien d'action : encre soulignée, comme « Afficher plus ». */
+.lien-action { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer; font: 600 15px/1.4 var(--sans); color: var(--ink);
+  text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.lien-action:hover { color: var(--ink-2); }
+.lien-action:disabled { color: var(--ink-3); cursor: progress; }
+.lien-action svg { flex: none; transition: translate .25s var(--ease); }
+.lien-action:hover svg { translate: 3px 0; }
+
+/* ---------- En-tête : 72 px, la marque en griotte, les liens en encre, une action en pilule à filet ---------- */
+.repere-haut { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; }
+.entete { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 24px; height: 72px; padding: 0 max(40px, calc((100% - 1200px) / 2));
+  /* Barre en verre teinté griotte clair (à la manière d'Apple) : très translucide, floutée et saturée, avec un reflet blanc
+     en haut et un filet griotte en bas. Le contenu qui passe dessous au défilement reste deviné. Texte en encre, lisible. */
+  background: rgb(212 35 79 / .12); -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px);
+  border-bottom: 1px solid rgb(212 35 79 / .16); box-shadow: inset 0 1px 0 rgb(255 255 255 / .7); color: var(--ink); transition: box-shadow .3s var(--ease); }
+.entete.defile { box-shadow: inset 0 1px 0 rgb(255 255 255 / .7), 0 6px 20px -12px rgb(212 35 79 / .35); }
+@media (prefers-reduced-transparency: reduce) { .entete { background: var(--accent-teinte); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.marque { display: inline-flex; align-items: center; gap: 9px; font: 700 24px/1 var(--sans); letter-spacing: -0.045em; color: var(--accent); text-decoration: none; }
+.entete nav { margin-left: auto; }
+/* Une seule liste de liens : en ligne sur grand écran, en menu flottant (popover) sur téléphone.
+   Le lien de la section affichée (aria-current, posé par Entete.jsx) prend une pilule teintée, pas seulement une couleur. */
+.menu-site { list-style: none; margin: 0; padding: 0; }
+.menu-site a { display: block; padding: 10px 14px; border-radius: var(--r-pilule); font-size: 15px; font-weight: 500; color: var(--ink); text-decoration: none;
+  transition: background-color .2s var(--ease), color .2s var(--ease); }
+.menu-site a:hover { background: rgb(212 35 79 / .08); }
+.menu-site a[aria-current="true"] { background: rgb(212 35 79 / .13); color: var(--accent-fonce); }
+@media (min-width: 900px) { .menu-site { display: flex; gap: 2px; } }
+.menu-bouton { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgb(255 255 255 / .7); color: var(--ink);
+  font-size: 20px; cursor: pointer; transition: background-color .2s var(--ease), scale .15s var(--ease); }
+.menu-bouton:hover { background: #fff; }
+.menu-bouton:active { scale: .95; }
+@media (max-width: 899px) {
+  .entete nav { order: 3; margin-left: 0; }
+  /* Le menu : une carte de verre sous la barre, alignée à droite. Fermé, le navigateur le masque (popover) ou l'attribut hidden s'en charge. */
+  .menu-site { position: fixed; inset: auto; inset-block-start: 72px; inset-inline-end: 12px; inline-size: min(80dvw, 280px); max-block-size: calc(100dvh - 96px); overflow: auto; overscroll-behavior: contain;
+    padding: 8px; border: 1px solid rgb(255 255 255 / .7); border-radius: var(--r-grand); background: rgb(255 255 255 / .86);
+    -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); box-shadow: var(--ombre), 0 18px 40px -18px rgb(0 0 0 / .25); }
+  .menu-site a { padding: 13px 16px; border-radius: 12px; font-size: 16px; }
+  .menu-site[popover] { opacity: 0; transition: opacity .18s var(--ease), translate .18s var(--ease), display .18s, overlay .18s; transition-behavior: allow-discrete; }
+  .menu-site[popover]:popover-open { opacity: 1; translate: 0 0; }
+  @media (prefers-reduced-motion: no-preference) { .menu-site[popover]:not(:popover-open) { translate: 0 -8px; } }
+}
+/* Point de départ de l'ouverture du menu (règle laissée au premier niveau, hors de toute autre règle). */
+@starting-style { .menu-site[popover]:popover-open { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { @starting-style { .menu-site[popover]:popover-open { translate: 0 -8px; } } }
+@media (prefers-reduced-transparency: reduce) { .menu-site[popover], .menu-site:not([popover]) { -webkit-backdrop-filter: none; backdrop-filter: none; } }
+/* Une section visée par un lien du menu reçoit le focus (tabindex -1) pour que le clavier reparte de là : sans cadre, ce n'est pas une commande. */
+main > section:focus { outline: none; }
+.entete-action { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border: 0; border-radius: var(--r-pilule); background: var(--accent);
+  font-size: 15px; font-weight: 600; color: #fff; text-decoration: none; white-space: nowrap; transition: background-color .2s var(--ease), scale .15s var(--ease); }
+.entete-action:hover { background: var(--accent-fonce); }
+.entete-action:active { scale: .97; }
+
+/* ---------- Ouverture : à gauche la promesse et la barre de recherche, à droite une vraie carte de Mulhouse ---------- */
+.ouverture { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); column-gap: clamp(40px, 4.5vw, 72px); align-items: center;
+  min-height: calc(100dvh - 72px); padding: 12px 0 40px; }
+/* Fond de l'ouverture : des ondes de chalandise centrées sur la carte (voir Ondes.jsx). Elles sortent du cadre de la page :
+   la largeur est coupée au bord de la fenêtre (clip ne crée pas de zone de défilement, l'en-tête reste collant). */
+html:has(body.accueil), body.accueil { overflow-x: clip; }
+.ouverture-planche { position: relative; isolation: isolate; }
+/* Deux masques croisés : les ondes pâlissent avec la distance, et s'effacent vers la colonne de texte pour la laisser nette. */
+.ondes { position: absolute; left: 50%; top: 50%; z-index: -1; width: 2200px; height: 2200px; translate: -50% -50%; overflow: visible; pointer-events: none;
+  -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent 100%), linear-gradient(to right, transparent 18%, #000 40%);
+  -webkit-mask-composite: source-in;
+  mask-image: radial-gradient(closest-side, #000 30%, transparent 100%), linear-gradient(to right, transparent 18%, #000 40%);
+  mask-composite: intersect; }
+.ouverture-texte { display: grid; gap: 28px; align-content: center; justify-items: start; margin-bottom: clamp(0px, 5vh, 56px); }
+.ouverture h1 { font-size: clamp(38px, 4.1vw, 60px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; text-wrap: initial; }
+.ouverture h1 .ligne { display: block; white-space: nowrap; }
+.chapeau { margin: 0; max-width: 42ch; font-size: 18px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
+.ouverture-action { display: grid; gap: 14px; justify-items: start; width: 100%; }
+.ouverture-action > :is(.compris, .etat-envoi, .lien-action) { margin-left: 24px; }
+
+/* Barre de recherche en pilule : deux segments (projet, ville) et le bouton. Active, la barre grisonne et le segment
+   en cours devient une pilule blanche en relief : on voit où l'on écrit. */
+.composeur { position: relative; display: grid; grid-template-columns: minmax(0, 1.55fr) auto minmax(0, 1fr) auto; align-items: center; width: 100%; height: 68px;
+  padding-right: 8px; border: 1px solid var(--line); border-radius: var(--r-pilule); background: var(--paper); box-shadow: var(--ombre); transition: background-color .25s var(--ease); }
+.composeur:focus-within { background: var(--surface-strong); }
+.segment { position: relative; display: grid; align-content: center; gap: 1px; min-width: 0; height: 66px; padding: 0 24px; border-radius: var(--r-pilule);
+  transition: background-color .25s var(--ease), box-shadow .25s var(--ease); }
+.segment:hover { background: var(--sunken); }
+.composeur:focus-within .segment:not(:focus-within):hover { background: #e7e7e7; }
+.segment:focus-within { background: var(--paper); box-shadow: var(--ombre); }
+.segment-etiquette { font-size: 12px; font-weight: 600; line-height: 16px; color: var(--ink); cursor: text; }
+.segment-champ { position: relative; display: block; min-width: 0; }
+.segment input { display: block; width: 100%; min-width: 0; height: 22px; padding: 0; border: 0; background: transparent; font-size: 15px; color: var(--ink); text-overflow: ellipsis; }
+.segment input::placeholder { color: var(--ink-3); }
+.segment input:focus-visible { outline: none; }
+.composeur-exemple { position: absolute; inset: 0; display: flex; align-items: center; overflow: hidden; font-size: 15px; color: var(--ink-3); white-space: nowrap; pointer-events: none; }
+.composeur-exemple > span { overflow: hidden; text-overflow: ellipsis; }
+.separateur { width: 1px; height: 32px; background: var(--line); transition: opacity .2s var(--ease); }
+.composeur:has(.segment:focus-within, .segment:hover) .separateur { opacity: 0; }
+.orbe { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; min-width: 132px; padding: 0 22px; border: 0; border-radius: var(--r-pilule);
+  background: var(--accent); color: #fff; font: 600 16px/1 var(--sans); white-space: nowrap; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color .2s var(--ease), scale .15s var(--ease); }
+.orbe:hover { background: var(--accent-fonce); }
+.orbe:active { scale: .97; }
+.orbe:disabled { opacity: .6; cursor: progress; }
+.orbe svg { flex: none; font-size: 18px; }
+.orbe:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+/* Propositions de villes : un panneau blanc sous la barre ; chaque ville a sa tuile d'icône. */
+.segment .recherche-liste { position: absolute; top: calc(100% + 14px); left: 0; z-index: 6; width: min(380px, calc(100vw - 32px)); margin: 0; padding: 12px; border-radius: 28px; }
+.segment .recherche-liste li { display: flex; align-items: center; gap: 14px; padding: 8px 12px; font-size: 15px; }
+.segment .recherche-liste .type { order: -1; float: none; display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: 0; border-radius: 12px;
+  background: var(--surface-strong); color: var(--ink); font-size: 20px; }
+.etat-envoi { margin: 0; font-size: 14px; color: var(--erreur); }
+.etat-envoi:empty { display: none; }
+.ouverture .compris { min-height: 28px; }
+
+/* Tester une adresse : une seconde barre, plus petite, repliée sous le lien. */
+.lanceur { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; width: 100%; height: 60px; padding-right: 6px;
+  border: 1px solid var(--line); border-radius: var(--r-pilule); background: var(--paper); box-shadow: var(--ombre); transition: background-color .25s var(--ease); }
+.lanceur:focus-within { background: var(--surface-strong); }
+.lanceur .segment { height: 58px; }
+.lanceur .orbe { height: 48px; min-width: 0; }
+.lanceur-etat { margin: 4px 0 0 24px; font-size: 14px; color: var(--erreur); }
+.lanceur-etat:empty { display: none; }
+
+/* La carte de Mulhouse : une carte flottante (20 px de rayon, la seule ombre) ; l'information tient dans deux cartes blanches. */
+.planche { position: relative; height: clamp(500px, calc(100dvh - 72px - 56px), 820px); margin: 0; overflow: hidden; border-radius: var(--r-grand); background: #f3f3f1; box-shadow: var(--ombre); }
+.planche-carte { position: absolute; inset: 0; }
+/* Deux classes : le CSS de MapLibre (chargé après) pose « position: relative » sur .maplibregl-map. */
+.planche-carte .carte-demo { position: absolute; inset: 0; view-transition-name: carte; }
+.carte-demo .maplibregl-canvas { cursor: crosshair; }
+.planche-attente { position: absolute; inset: 0; background: #f3f3f1; }
+.planche-info { position: absolute; top: 16px; left: 16px; z-index: 2; display: grid; gap: 10px; width: min(324px, calc(100% - 32px)); padding: 14px 16px;
+  border-radius: var(--r-card); background: var(--paper); box-shadow: var(--ombre); }
+.planche-titre { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.planche-titre strong { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.planche-titre span { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.planche-sous { margin: -6px 0 0; font-size: 13px; line-height: 1.4; color: var(--ink-3); }
+.planche-aide { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 500; color: var(--ink); }
+.planche-aide svg { flex: none; font-size: 16px; }
+.planche-legende { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-2); }
+.planche-legende > span { display: inline-flex; align-items: center; gap: 6px; }
+.pastille-mini { display: inline-grid; place-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-pilule); background: var(--paper); color: var(--ink);
+  font: 700 10px/1 var(--sans); box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 1px 2px rgb(0 0 0 / .2); }
+.pastille-mini[data-niveau="4"] { background: var(--accent); color: #fff; }
+.pastille-mini[data-niveau="3"] { color: var(--accent-fonce); }
+.pastille-mini[data-niveau="1"] { color: var(--ink-3); }
+.degrade-zones { display: inline-block; width: 22px; height: 10px; border-radius: 3px; background: linear-gradient(90deg, #fde3e8, #e8667f 70%, #d4234f); }
+.point-resto { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px var(--paper); }
+/* Agrandir : une pilule blanche en bas à gauche, qui ouvre la carte de travail en plein écran. */
+.agrandir { position: absolute; left: 16px; bottom: 16px; z-index: 2; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px;
+  border: 0; border-radius: var(--r-pilule); background: var(--paper); box-shadow: var(--ombre); color: var(--ink); font: 600 14px/1 var(--sans); cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color .2s var(--ease), scale .15s var(--ease); }
+.agrandir:hover { background: var(--sunken); }
+.agrandir:active { scale: .97; }
+.agrandir:disabled { cursor: progress; color: var(--ink-3); }
+.agrandir svg { font-size: 16px; }
+/* La fiche : la note en grand, comme le moment fort d'une page de logement. */
+.demo-fiche { position: absolute; right: 16px; bottom: 16px; z-index: 2; display: grid; gap: 6px; width: min(320px, calc(100% - 32px)); padding: 18px 20px;
+  border-radius: var(--r-card); background: var(--paper); box-shadow: var(--ombre); }
+.demo-lieu { margin: 0; overflow: hidden; font-size: 13px; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
+.demo-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 0; }
+.demo-note strong { min-width: 2.1ch; font: 700 44px/1 var(--sans); letter-spacing: -0.045em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.demo-sur { margin-right: 10px; font-size: 15px; color: var(--ink-3); }
+.demo-mot { font-size: 15px; font-weight: 600; color: var(--ink); }
+.demo-detail { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.demo-fiche .lien-action { justify-self: start; margin-top: 6px; font-size: 14px; }
+
+/* ---------- Sur le terrain : deux rues réelles, photo d'abord, la note en légende ---------- */
+.terrain { display: grid; gap: 32px; padding: 96px 0 0; }
+.terrain-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.photo { display: grid; gap: 12px; margin: 0; }
+.photo-cadre { overflow: clip; border-radius: var(--r-card); background: var(--sunken); }
+.photo img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; }
+.photo-petite img { object-position: 50% 58%; }
+.photo figcaption { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 16px; row-gap: 2px; }
+.photo-lieu { font-size: 16px; font-weight: 600; }
+.photo-note { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.photo-note small { margin-left: 1px; font-size: 14px; font-weight: 400; color: var(--ink-3); }
+.photo-detail { grid-column: 1 / -1; font-size: 15px; line-height: 1.45; color: var(--ink-3); }
+.photo-credit { grid-column: 1 / -1; justify-self: start; margin-top: 2px; font-size: 12px; color: var(--ink-3); text-decoration: none; }
+.photo-credit:hover { color: var(--ink); text-decoration: underline; }
+
+/* ---------- Comment ça marche : trois étapes à gauche, la vraie capture de l'étape à droite ---------- */
+.methode { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 32px clamp(40px, 5vw, 80px); align-items: center; padding: 120px 0 0; }
+.etapes-liste { display: grid; gap: 4px; margin-top: 28px; }
+.etape { position: relative; display: grid; gap: 6px; width: 100%; padding: 18px 20px 18px 24px; border: 0; border-radius: var(--r-card); background: none; text-align: left; cursor: pointer;
+  transition: background-color .2s var(--ease); }
+.etape:hover { background: var(--sunken); }
+.etape[aria-selected="true"] { background: var(--sunken); }
+.etape-titre { font-size: 17px; font-weight: 600; color: var(--ink-3); transition: color .2s var(--ease); }
+.etape[aria-selected="true"] .etape-titre, .etape:hover .etape-titre { color: var(--ink); }
+.etape-texte { font-size: 15px; line-height: 1.5; color: var(--ink-3); }
+.etape-trait { position: absolute; left: 8px; top: 18px; bottom: 18px; width: 3px; border-radius: 2px; background: var(--ink); }
+.ecran { position: relative; overflow: hidden; aspect-ratio: 16 / 10; border-radius: var(--r-grand); background: var(--sunken); box-shadow: var(--ombre); }
+.ecran img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+
+/* ---------- Preuve : le chiffre en grand, la répartition à côté ---------- */
+.preuve { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px clamp(40px, 6vw, 96px); align-items: center; padding: 120px 0 0; }
+.preuve-texte { display: grid; gap: 18px; }
+.preuve-texte p { max-width: 46ch; margin: 0; font-size: 17px; line-height: 1.6; color: var(--ink-2); }
+.preuve-chiffre strong { display: block; margin-bottom: 6px; font: 700 clamp(64px, 7vw, 96px)/1 var(--sans); letter-spacing: -0.055em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.graphe { display: grid; gap: 12px; margin: 0; padding: 32px 28px 24px; border-radius: var(--r-grand); background: var(--sunken); }
+.graphe-zone { position: relative; height: 280px; }
+.graphe-barres { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; align-items: end; }
+.barre { position: relative; height: var(--h); border-radius: 6px 6px 0 0; background: #d7d7d7; transform-origin: bottom; }
+.barre.haute { background: var(--accent); }
+.barre-valeur { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); text-align: center; font-size: 12px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.graphe-hasard { position: absolute; left: 0; right: 0; bottom: var(--h); border-top: 1.5px dashed var(--ink-3); pointer-events: none; }
+.graphe-hasard span { position: absolute; left: 0; bottom: 6px; padding: 2px 8px; border-radius: var(--r-pilule); background: var(--sunken); font-size: 12px; color: var(--ink-2); }
+.graphe-axe { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; padding-top: 8px; border-top: 1px solid var(--line-strong); font-size: 12px; color: var(--ink-3); text-align: center; font-variant-numeric: tabular-nums; }
+.graphe figcaption { margin-top: 4px; font-size: 14px; line-height: 1.5; color: var(--ink-3); }
+
+/* Bouton secondaire : blanc à filet d'encre, comme « Contacter l'hôte ». */
+.bouton-secondaire { display: inline-flex; align-items: center; justify-content: center; height: 48px; padding: 0 24px; border: 1px solid var(--ink); border-radius: var(--r-control);
+  background: var(--paper); color: var(--ink); font: 600 16px/1 var(--sans); text-decoration: none; cursor: pointer; touch-action: manipulation;
+  transition: background-color .2s var(--ease), scale .15s var(--ease); }
+.bouton-secondaire:hover { background: var(--sunken); }
+.bouton-secondaire:active { scale: .98; }
+
+/* ---------- Tarifs : trois formules ; la conseillée prend le filet d'encre et le bouton griotte ---------- */
+.tarifs { display: grid; gap: 32px; padding: 120px 0 0; }
+.tarifs-grille { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
+.formule { display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 16px; padding: 28px; border: 1px solid var(--line); border-radius: var(--r-grand); background: var(--paper); }
+.formule-conseillee { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink), var(--ombre); }
+.formule-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.formule h3 { font-size: 18px; font-weight: 600; }
+.formule-badge { padding: 4px 10px; border-radius: var(--r-pilule); background: var(--accent-teinte); color: var(--accent-fonce); font-size: 12px; font-weight: 600; }
+.formule-prix { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 0; }
+.formule-prix strong { font-size: 40px; font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.formule-prix span { font-size: 14px; color: var(--ink-3); }
+.formule-texte { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+.formule ul { list-style: none; margin: 0; padding: 16px 0 0; display: grid; gap: 10px; align-content: start; border-top: 1px solid var(--line); font-size: 15px; color: var(--ink); }
+.formule li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start; line-height: 1.4; }
+.formule li svg { margin-top: 2px; color: var(--accent); }
+.formule :is(.bouton-principal, .bouton-secondaire) { width: 100%; }
+
+/* ---------- Contact : un formulaire court dans une carte ---------- */
+.contact { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px clamp(40px, 6vw, 96px); align-items: start; padding: 0 0 112px; }
+.contact-carte { padding: 28px; border: 1px solid var(--line); border-radius: var(--r-grand); background: var(--paper); box-shadow: var(--ombre); }
+.contact-formulaire { display: grid; gap: 16px; }
+.contact-ligne { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.contact-formulaire label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.contact-formulaire :is(input, textarea) { width: 100%; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--paper);
+  font: 400 16px/1.4 var(--sans); color: var(--ink); }
+.contact-formulaire textarea { resize: vertical; min-height: 128px; }
+.contact-formulaire :is(input, textarea)::placeholder { color: var(--ink-3); }
+.contact-formulaire :is(input, textarea):hover { border-color: var(--ink-3); }
+.contact-formulaire :is(input, textarea):focus-visible { outline: none; border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.contact-formulaire .bouton-principal { justify-self: start; }
+.contact-erreur { margin: 0; font-size: 14px; color: var(--erreur); }
+.contact-erreur:empty { display: none; }
+.contact-merci { display: grid; gap: 8px; justify-items: start; padding: 24px 4px; }
+.contact-merci svg { font-size: 32px; color: var(--accent); }
+.contact-merci strong { font-size: 20px; font-weight: 600; }
+.contact-merci p { margin: 0; color: var(--ink-2); }
+
+/* ---------- Mes recherches (seulement si ce navigateur en a) ---------- */
+.projets { display: grid; gap: 24px; padding: 120px 0 0; }
+.projets-liste { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.projet { position: relative; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper); transition: box-shadow .25s var(--ease); }
+.projet:hover { box-shadow: var(--ombre); }
+.projet a { display: grid; gap: 4px; padding: 18px 56px 18px 20px; border-radius: var(--r-card); color: inherit; text-decoration: none; }
+.projet-nom { overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.projet-meta { font-size: 14px; color: var(--ink-2); }
+.projet-date { font-size: 13px; color: var(--ink-3); }
+.projet .bouton-icone { position: absolute; top: 12px; right: 12px; }
+
+/* ---------- Questions : six réponses courtes, en grille ---------- */
+/* Le titre reste en vue à gauche pendant qu'on parcourt les réponses à droite. Chaque question est un <details> natif :
+   plusieurs peuvent rester ouvertes, la recherche dans la page trouve aussi les réponses repliées. */
+.questions { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 32px clamp(40px, 6vw, 96px); align-items: start; padding: 120px 0 104px; }
+.questions .section-tete { position: sticky; top: 112px; justify-items: start; }
+.questions-liste { border-top: 1px solid var(--line); }
+.question { border-bottom: 1px solid var(--line); }
+.question summary { display: flex; align-items: center; gap: 14px; padding: 22px 4px; list-style: none; cursor: pointer; border-radius: var(--r-control);
+  font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; color: var(--ink); transition: color .2s var(--ease); }
+.question summary::-webkit-details-marker { display: none; }
+.question summary:hover { color: var(--accent-fonce); }
+.question summary svg { flex: none; font-size: 18px; color: var(--accent); rotate: -90deg; }
+.question[open] > summary svg { rotate: 0deg; }
+.question p { margin: 0; padding: 0 4px 24px 36px; max-width: 68ch; font-size: 16px; line-height: 1.65; color: var(--ink-2); text-wrap: pretty; }
+/* Ouverture en glissé : la hauteur passe de 0 à sa taille naturelle là où le navigateur sait l'animer ; ailleurs, l'ouverture est immédiate. */
+.question::details-content { interpolate-size: allow-keywords; overflow: clip; contain: layout; }
+.question:not([open])::details-content { block-size: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .question summary svg { transition: rotate .25s var(--ease); }
+  .question::details-content { transition: block-size .32s var(--ease), content-visibility .32s, display .32s; transition-behavior: allow-discrete; }
+}
+
+/* ---------- Pied de page : blanc comme la page, trois colonnes, une bande légale ---------- */
+.pied-accueil { border-top: 1px solid var(--line); background: var(--sunken); }
+.pied-colonnes { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 48px; max-width: 1200px; margin: 0 auto; padding: 48px 40px 40px; box-sizing: content-box; }
+.pied-marque { display: grid; gap: 14px; justify-items: start; align-content: start; }
+.pied-marque p { max-width: 34ch; margin: 0 0 6px; color: var(--ink-2); }
+.pied-accueil h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.pied-accueil ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.pied-accueil ul a { color: var(--ink); text-decoration: none; }
+.pied-accueil ul a:hover { text-decoration: underline; }
+.pied-legal { max-width: 1200px; margin: 0 auto; padding: 22px 40px 28px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-3); box-sizing: content-box; }
+
+/* ---------- Tablette : une seule colonne ; la carte passe en paysage sous la barre ---------- */
+@media (max-width: 1179px) {
+  .ouverture { grid-template-columns: minmax(0, 1fr); row-gap: 40px; min-height: 0; padding: 40px 0 0; }
+  .ouverture-texte { max-width: 680px; margin-bottom: 0; }
+  .ouverture h1 { font-size: clamp(38px, 5.6vw, 56px); }
+  .planche { height: clamp(460px, 60vw, 600px); }
+  .methode { grid-template-columns: minmax(0, 1fr); }
+  .preuve { grid-template-columns: minmax(0, 1fr); }
+  .contact, .questions { grid-template-columns: minmax(0, 1fr); }
+  .questions .section-tete { position: static; }
+}
+
+/* ---------- Téléphone ---------- */
+@media (max-width: 899px) {
+  .accueil main { padding: 0 16px; }
+  .entete { height: 64px; gap: 10px; padding: 0 12px 0 16px; }
+  .entete-action { margin-left: auto; height: 40px; padding: 0 14px; font-size: 14px; }
+  .menu-bouton { width: 40px; height: 40px; }
+  .menu-site { inset-block-start: 68px; }
+  .ouverture { row-gap: 32px; padding-top: 24px; }
+  /* Téléphone : la carte est sous le texte ; les ondes l'entourent sans fondu latéral. */
+  .ondes { width: 1300px; height: 1300px; -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent 100%); mask-image: radial-gradient(closest-side, #000 30%, transparent 100%); }
+  .ouverture-texte { gap: 22px; }
+  /* Les phrases reviennent à la ligne : le titre reste équilibré sur trois lignes. */
+  .ouverture h1 { font-size: clamp(34px, 9.4vw, 46px); line-height: 1.08; }
+  .ouverture h1 .ligne { display: inline; white-space: normal; }
+  .chapeau { font-size: 17px; }
+  .ouverture-action > :is(.compris, .etat-envoi, .lien-action) { margin-left: 4px; }
+  /* La barre devient une carte : segments empilés, bouton sur toute la largeur. */
+  .composeur, .lanceur { grid-template-columns: minmax(0, 1fr); height: auto; gap: 4px; padding: 8px; border-radius: var(--r-grand); }
+  .segment, .lanceur .segment { height: 62px; padding: 0 18px; border-radius: var(--r-card); }
+  .separateur { display: none; }
+  .orbe, .lanceur .orbe { width: 100%; height: 52px; border-radius: 12px; }
+  .lanceur-etat { margin-left: 4px; }
+  .planche { height: clamp(500px, 130vw, 600px); }
+  .planche-info { top: 10px; left: 10px; width: calc(100% - 20px); }
+  .planche-legende .legende-resto, .planche-legende .legende-zones { display: none; }
+  .demo-fiche { left: 10px; right: 10px; bottom: 60px; width: auto; }
+  .agrandir { left: 10px; bottom: 10px; }
+  .terrain { padding-top: 72px; }
+  .terrain-grille { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .methode, .preuve, .projets { padding-top: 88px; }
+  .etape { padding: 14px 16px 14px 22px; }
+  .graphe { padding: 24px 16px 18px; }
+  .graphe-zone { height: 220px; }
+  .barre-valeur { font-size: 10px; }
+  .graphe-axe { font-size: 10px; }
+  .questions { padding: 88px 0 72px; }
+  .tarifs { padding-top: 88px; }
+  .tarifs-grille, .contact-ligne { grid-template-columns: minmax(0, 1fr); }
+  .formule, .contact-carte { padding: 22px 18px; }
+  .contact { padding-bottom: 72px; }
+  .question summary { padding: 18px 2px; font-size: 17px; }
+  .question p { padding-left: 34px; }
+  .pied-colonnes { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 40px 16px 32px; }
+  .pied-legal { padding: 20px 16px 28px; }
+}
+
+/* ---------- Page introuvable (HTML statique, même système) ---------- */
+.accueil main.perdu { display: grid; gap: 20px; justify-items: start; padding: 96px 40px 140px; }
+.perdu .mention { margin: 0; font-size: 15px; font-weight: 600; color: var(--accent-fonce); }
+.perdu h1 { font-size: clamp(40px, 5vw, 64px); font-weight: 600; line-height: 1.05; letter-spacing: -0.04em; }
+.perdu .chapeau { max-width: 54ch; }
+.perdu-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; margin: 8px 0 0; }
+.perdu-actions a:not(.bouton-principal) { font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.accueil:has(main.perdu) .entete-action { margin-left: auto; }
+@media (max-width: 899px) { .accueil main.perdu { padding: 56px 16px 96px; } }

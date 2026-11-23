@@ -1,0 +1,4 @@
+/* Inter (variable), hébergée avec le site : une seule famille pour tout, comme le prévoit DESIGN.md.
+   La version à taille optique (axe opsz) : les gros titres prennent tout seuls le dessin « Display », plus fin et plus serré.
+   Chaque fichier ne se télécharge que pour les caractères affichés (unicode-range). */
+@import "@fontsource-variable/inter/opsz.css";
