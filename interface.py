@@ -18,6 +18,10 @@ from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor 
 import numpy as np  # noqa: E402
 import vtk  # noqa: E402
 from vtk.util.numpy_support import vtk_to_numpy  # noqa: E402
+
+# Sous Windows, VTK affiche ses messages dans une fenêtre surgissante ; vtkVoronoiFlower2D
+# y écrit « All Valid: True » à chaque construction. On les renvoie vers le terminal.
+vtk.vtkOutputWindow.SetInstance(vtk.vtkOutputWindow())
 from PySide6.QtCore import (QElapsedTimer, QEvent, QPoint, QPointF, QPropertyAnimation, QRectF, QSize, Qt,  # noqa: E402
                             QTimer, Signal)
 from PySide6.QtGui import (QColor, QCursor, QFontMetrics, QImage, QKeySequence, QPainter, QPen,  # noqa: E402
