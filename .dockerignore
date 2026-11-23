@@ -1,0 +1,9 @@
+.git
+.venv
+data
+sorties
+__pycache__
+.pytest_cache
+.pytest-tmp
+*.pyc
+web/_*.html

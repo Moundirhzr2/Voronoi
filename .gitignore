@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+data/
+sorties/
+.pytest_cache/
+.pytest-tmp/
+*.part
