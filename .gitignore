@@ -1,7 +1,11 @@
 __pycache__/
 .venv/
-data/
-sorties/
+/data/
+/sorties/
 .pytest_cache/
 .pytest-tmp/
 *.part
+front/node_modules/
+front/dist/
+# Analyses de style tierces (licence MIT de leur auteur), gardées en local comme référence de conception
+DESIGN.md

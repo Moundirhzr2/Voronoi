@@ -184,6 +184,7 @@ def test_sources_optionnelles(tmp_path):
     for nom in ("commune_68224.geojson", "osm_68224.json", "activite_68224.json"):
         shutil.copyfile(Path("data/brut") / nom, brut / nom)
     shutil.copyfile("data/cache/population_68224.csv", cache / "population_68224.csv")
+    (brut / "lieux_68224.json").write_text("[]", encoding="utf-8")
     with patch("donnees.requests.get", side_effect=AssertionError("Réseau interdit")), \
             patch("donnees.requests.post", side_effect=AssertionError("Réseau interdit")), \
             patch("donnees.telecharger_locaux", side_effect=ErreurDonnees("Échec simulé")) as osm, \

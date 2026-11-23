@@ -265,6 +265,55 @@ def test_accueil() -> None:
             importlib.reload(api)
 
 
+def test_interface_vite() -> None:
+    """Le build React (front/dist) passe avant web/ ; ses fichiers assets/ gardent leur nom sans « ?v= »
+    (un module ES chargé sous deux adresses existerait en double) et se gardent un an."""
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporaire:
+        dossier = Path(temporaire)
+        (dossier / "web").mkdir()
+        (dossier / "web" / "index.html").write_text("<html>Ancienne</html>", encoding="utf-8")
+        dist = dossier / "front" / "dist"
+        (dist / "assets").mkdir(parents=True)
+        (dist / "index.html").write_text('<html><script type="module" src="/assets/accueil-a1.js"></script>'
+                                         '<link rel="icon" href="/icone.svg"></html>', encoding="utf-8")
+        (dist / "assets" / "accueil-a1.js").write_text("export {};", encoding="utf-8")
+        (dist / "icone.svg").write_text("<svg/>", encoding="utf-8")
+        with patch("pathlib.Path.resolve", return_value=dossier / "api.py"):
+            module = importlib.reload(api)
+        try:
+            connexion = TestClient(module.app)
+            page = connexion.get("/").text
+            assert 'src="/assets/accueil-a1.js"' in page and 'href="/icone.svg?v=' in page and "Ancienne" not in page
+            fichier = connexion.get("/assets/accueil-a1.js")
+            assert fichier.status_code == 200 and fichier.headers["cache-control"] == "public, max-age=31536000, immutable"
+            absent = connexion.get("/assets/absent.js")
+            assert absent.status_code == 404 and "immutable" not in absent.headers.get("cache-control", "")
+        finally:
+            importlib.reload(api)
+
+
+def test_contact(tmp_path) -> None:
+    """Un message valide s'ajoute à data/contacts.jsonl ; un e-mail ou un message invalide est refusé en français."""
+    with patch.object(api, "DOSSIER", tmp_path):
+        (tmp_path / "data").mkdir()
+        message = {"nom": "Lina", "email": "lina@exemple.fr", "sujet": "Pro", "message": "Je voudrais tester Terroir pour trois villes."}
+        assert client.post("/api/contact", json=message).status_code == 201
+        ligne = json.loads((tmp_path / "data" / "contacts.jsonl").read_text(encoding="utf-8"))
+        assert ligne["email"] == "lina@exemple.fr" and ligne["sujet"] == "Pro" and ligne["recu"]
+        erreur = client.post("/api/contact", json={**message, "email": "pas-un-email"})
+        assert erreur.status_code == 400 and erreur.json() == {"erreur": api.MESSAGES["email"]}
+        erreur = client.post("/api/contact", json={**message, "message": "court"})
+        assert erreur.status_code == 400 and erreur.json() == {"erreur": api.MESSAGES["message"]}
+        # Champ piège rempli (robot) : réponse de succès, mais rien n'est écrit.
+        avant = (tmp_path / "data" / "contacts.jsonl").read_text(encoding="utf-8")
+        assert client.post("/api/contact", json={**message, "site": "http://spam.example"}).status_code == 201
+        assert (tmp_path / "data" / "contacts.jsonl").read_text(encoding="utf-8") == avant
+        # Fichier plein : le message est refusé avec une consigne.
+        with patch.object(api, "TAILLE_MAX_CONTACTS", 10):
+            plein = client.post("/api/contact", json=message)
+        assert plein.status_code == 429 and "Réessayez" in plein.json()["erreur"]
+
+
 def test_evaluer_adresses() -> None:
     ville, origine = ville_synthetique()
     lon, lat = VERS_WGS84.transform(*(origine + [4000, 0]))
@@ -582,3 +631,89 @@ if __name__ == "__main__":
                      test_chargement_en_thread, test_accueil):
             test()
             print(f"OK : {test.__name__}")
+
+
+def test_api_catalogue_et_description():
+    catalogue = client.get("/api/activites")
+    assert catalogue.status_code == 200
+    assert len(catalogue.json()["activites"]) >= 40
+    assert {c["cle"] for c in catalogue.json()["clienteles"]} == {"etudiants", "actifs", "familles", "seniors", "touristes"}
+    assert next(a for a in catalogue.json()["activites"] if a["cle"] == "restaurant")["cuisines"]
+    reponse = client.post("/api/projet/analyser", json={"texte":"resto japonais pas cher pour étudiants à Strasbourg"})
+    assert reponse.status_code == 200
+    assert reponse.json()["activite"] == "restaurant" and reponse.json()["ville"] == "Strasbourg"
+    for texte in ("", "   ", "x"*501):
+        assert client.post("/api/projet/analyser", json={"texte":texte}).status_code == 400
+
+
+def test_api_opportunites_contrat_et_coherence():
+    import opportunite
+    ville, origine = ville_synthetique()
+    contour = origine + np.array([[-900,-200],[900,-200],[900,200],[-900,200],[-900,-200]])
+    lieux = [{"t":"shop=bakery","n":c.nom,"c":[],"lat":c.lat,"lon":c.lon,"x":c.x,"y":c.y} for c in ville.concurrents]
+    ville = replace(ville,contours=(contour,),lieux=lieux)
+    opportunite.cache.clear()
+    with patch("api.obtenir_ville",return_value=(ville,None)):
+        route = "/api/villes/00000/opportunites"
+        reponse = client.get(route,params={"activite":"boulangerie","n":3})
+        assert reponse.status_code == 200
+        resultat = reponse.json()
+        sites = resultat["sites"]
+        assert 1 <= len(sites) <= 3
+        assert resultat["profil"]["cle"] == "boulangerie" and len(resultat["concurrents"]) == 2
+        for i,site in enumerate(sites):
+            assert 0 <= site["note"] <= 100 and site["raisons"] and site["adresse"] is None
+            assert all(math.hypot(site["x"]-s["x"],site["y"]-s["y"])>=500 for s in sites[:i])
+        evaluation = client.post(route+"/evaluer",json={"activite":"boulangerie","points":[{"lat":s["lat"],"lon":s["lon"]} for s in sites]})
+        assert evaluation.status_code == 200
+        assert [s["note"] for s in evaluation.json()["points"]] == [s["note"] for s in sites]
+        assert all(s["dans_commune"] for s in evaluation.json()["points"])
+        carte = client.get(route+"/carreaux",params={"activite":"boulangerie"})
+        assert carte.status_code == 200
+        features = carte.json()["carreaux"]["features"]
+        centres = score.candidats_grille(ville)
+        assert len(features) == len(centres)
+        lon,lat = VERS_WGS84.transform(centres[:,0],centres[:,1])
+        evaluation = client.post(route+"/evaluer",json={"activite":"boulangerie","points":[{"lat":y,"lon":x} for x,y in zip(lon,lat)]})
+        assert [s["note"] for s in evaluation.json()["points"]] == [f["properties"]["note"] for f in features]
+        assert all(f["geometry"]["coordinates"][0][0] == f["geometry"]["coordinates"][0][-1] for f in features)
+        for parametre,valeur in (("activite","inconnue"),("clientele","autre"),("gamme","moyenne"),("lieu","autre"),("n",0)):
+            options = {"activite":"boulangerie",parametre:valeur}
+            assert client.get(route,params=options).status_code == 400
+            assert client.get(route+"/carreaux",params=options).status_code == 400
+            if parametre != "n":
+                assert client.post(route+"/evaluer",json={**options,"points":[{"lat":47.75,"lon":7.32}]}).status_code == 400
+        assert client.get(route,params={"activite":"inconnue"}).json() == {"erreur":"Activité inconnue : inconnue"}
+        for points in ([],[{"lat":47.75,"lon":7.32}]*51):
+            assert client.post(route+"/evaluer",json={"activite":"restaurant","points":points}).status_code == 400
+    assert client.get("/api/villes/invalide/opportunites?activite=restaurant").status_code == 400
+
+
+def test_projet_nouveaux_champs_et_anciens_clients(tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(projets,"CHEMIN_BDD",tmp_path/"projets.db")
+    ancien = {"nom":"Ancien client","ville":"68224"}
+    reponse = client.post("/api/projets",json=ancien)
+    assert reponse.status_code == 201
+    identifiant = reponse.json()["id"]
+    assert client.get("/api/projets/"+identifiant).json()["activite"] is None
+    nouveau = {**ancien,"description":"Une boulangerie artisanale","activite":"boulangerie",
+               "clientele":["familles"],"gamme":"haut","lieu":"quartier","cuisine":"pizza,italian"}
+    assert client.put("/api/projets/"+identifiant,json=nouveau).status_code == 200
+    relu = client.get("/api/projets/"+identifiant).json()
+    assert all(relu[k] == v for k,v in nouveau.items())
+    for champ,valeur in (("activite","inconnue"),("clientele",["autre"]),("clientele",["familles"]*6),
+                         ("description","x"*501),("gamme","moyenne"),("lieu","ailleurs"),("cuisine","x"*61)):
+        assert client.post("/api/projets",json={**ancien,champ:valeur}).status_code == 400
+    with sqlite3.connect(projets.CHEMIN_BDD) as base:
+        base.execute("UPDATE projets SET donnees=? WHERE id=?",(json.dumps(ancien),identifiant))
+    relu = client.get("/api/projets/"+identifiant).json()
+    assert relu["description"] == "" and relu["clientele"] == [] and relu["gamme"] == "" and relu["lieu"] == ""
+
+
+def test_cellule_voronoi_bornee_au_disque():
+    """Un concurrent à 1 000 m : la cellule s'arrête à la médiatrice (500 m) et reste dans le disque de 2 000 m."""
+    points = api.cellule_site(None, np.array([[1000.0, 0.0]]), (0.0, 0.0), 2000)
+    assert len(points) >= 3
+    assert np.all(np.hypot(points[:, 0], points[:, 1]) <= 2000 + 1e-6)
+    assert np.all(points[:, 0] <= 500 + 1e-6) and np.isclose(points[:, 0].max(), 500)

@@ -12,7 +12,7 @@ import pytest
 import requests
 
 import donnees
-from donnees import ErreurDonnees, charger_ville
+from donnees import ErreurDonnees, charger_ville, telecharger_lieux
 
 
 @pytest.fixture
@@ -24,6 +24,7 @@ def sources(tmp_path):
         shutil.copyfile(Path("data/brut") / nom, brut / nom)
     shutil.copyfile("data/cache/population_68224.csv", cache / "population_68224.csv")
     (brut / "locaux_68224.json").write_text("[]", encoding="utf-8")
+    (brut / "lieux_68224.json").write_text("[]", encoding="utf-8")
     (brut / "sirene").mkdir()
     (brut / "sirene/sirene_68224.json").write_text("[]", encoding="utf-8")
     return tmp_path
@@ -95,13 +96,14 @@ def test_limite_overpass_et_repli(tmp_path):
                 presents -= 1
 
     bornes = (4100000, 4101000, 2800000, 2801000)
-    fonctions = (donnees.telecharger_concurrents, donnees.telecharger_activite, donnees.telecharger_locaux)
-    with patch("donnees.requests.post", side_effect=poster) as requetes, ThreadPoolExecutor(9) as threads:
-        taches = [threads.submit(fonctions[i % 3], bornes, tmp_path / f"{i}.json") for i in range(9)]
+    fonctions = (donnees.telecharger_concurrents, donnees.telecharger_activite,
+                 donnees.telecharger_locaux, telecharger_lieux)
+    with patch("donnees.requests.post", side_effect=poster) as requetes, ThreadPoolExecutor(12) as threads:
+        taches = [threads.submit(fonctions[i % 4], bornes, tmp_path / f"{i}.json") for i in range(12)]
         for tache in taches:
             tache.result(5)
-    assert maximum == 2 and presents == 0 and requetes.call_count == 18
-    assert len(list(tmp_path.glob("*.json"))) == 9
+    assert maximum == 2 and presents == 0 and requetes.call_count == 24
+    assert len(list(tmp_path.glob("*.json"))) == 12
     assert not list(tmp_path.glob("*.part"))
 
 
@@ -132,7 +134,7 @@ def test_echecs_obligatoires_et_optionnels(sources, etape, fonction, chemin):
 def test_callback_defaillant_sans_effet(sources):
     callback = Mock(side_effect=RuntimeError("Observateur défaillant"))
     assert charger_ville("68224", sources, progres=callback).code == "68224"
-    assert callback.call_count == 6
+    assert callback.call_count == 7
 
 
 def test_archive_locale_sans_telechargement(sources):
@@ -206,6 +208,7 @@ def test_rafraichissement_et_repli_optionnel(sources):
     with patch("donnees.telecharger_fichier", side_effect=copier), \
             patch("donnees.telecharger_concurrents", side_effect=copier), \
             patch("donnees.telecharger_activite", side_effect=copier), \
+            patch("donnees.telecharger_lieux", side_effect=lambda bornes, chemin: chemin.write_text("[]", encoding="utf-8")), \
             patch("donnees.lire_population", return_value=(initiale.population_x, initiale.population_y,
                                                            initiale.population)), \
             patch("donnees.telecharger_locaux", side_effect=ErreurDonnees("Échec simulé")), \

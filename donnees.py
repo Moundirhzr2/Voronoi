@@ -8,6 +8,7 @@ import json
 import math
 import re
 import zipfile
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
@@ -29,6 +30,8 @@ URL_GRILLE = "https://www.insee.fr/fr/statistiques/fichier/8735162/Filosofi2021_
 GROUPES_ACTIVITE = ("commerce", "bureau", "transport", "etude", "service", "restauration")
 limite_overpass = BoundedSemaphore(2)
 verrou_grille = Lock()
+COLONNES_PROFIL = ("ind_snv", "ind_0_3", "ind_4_10", "ind_11_17", "ind_18_24",
+                   "ind_25_39", "ind_40_64", "ind_65p", "men", "men_pauv", "men_1ind")
 
 
 class ErreurDonnees(ValueError):
@@ -80,6 +83,8 @@ class Ville:
     epiceries: list[dict] = field(default_factory=list)
     locaux: list[dict] = field(default_factory=list)
     avertissements: list[str] = field(default_factory=list)
+    lieux: list[dict] = field(default_factory=list)
+    profil: dict[str, np.ndarray] | None = None
 
     def __post_init__(self) -> None:
         anneaux = []
@@ -118,6 +123,15 @@ class Ville:
             positions.flags.writeable = False
             activite[groupe] = positions
         object.__setattr__(self, "activite", activite)
+        if self.profil is not None:
+            profil = {}
+            for nom, valeurs in self.profil.items():
+                tableau = np.array(valeurs, dtype=float, copy=True)
+                if tableau.shape != self.population.shape or not np.isfinite(tableau).all() or np.any(tableau < 0):
+                    raise ErreurDonnees("Profil Insee incompatible avec les carreaux.")
+                tableau.flags.writeable = False
+                profil[nom] = tableau
+            object.__setattr__(self, "profil", profil)
 
     @property
     def bornes(self) -> tuple[float, float, float, float]:
@@ -322,6 +336,76 @@ def telecharger_locaux(bornes: tuple[float, float, float, float], destination: P
                 temporaire.unlink(missing_ok=True)
             return
         except (requests.RequestException, ValueError, OSError, KeyError, TypeError) as erreur:
+            erreurs.append(str(erreur))
+    raise ErreurDonnees("Échec des deux serveurs Overpass : " + " ; ".join(erreurs))
+
+
+def lire_lieux(contenu: list[dict], bornes: tuple[float, float, float, float]) -> list[dict]:
+    """Conserver les types précis sans modifier les groupes du modèle de passage."""
+    if not isinstance(contenu, list):
+        raise ErreurDonnees("Une liste de commerces et services est attendue.")
+    lieux = []
+    for point in contenu:
+        if (not isinstance(point, dict) or not isinstance(point.get("t"), str)
+                or re.fullmatch(r"(shop|amenity|leisure|healthcare|office|tourism)=[^=]+", point["t"]) is None
+                or not isinstance(point.get("n", ""), str)
+                or not isinstance(point.get("c", []), list)
+                or any(not isinstance(c, str) for c in point.get("c", []))):
+            raise ErreurDonnees("Type de commerce ou service invalide.")
+        lat, lon = float(point["lat"]), float(point["lon"])
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ErreurDonnees("Coordonnées des commerces hors WGS84.")
+        x, y = VERS_METRES.transform(lon, lat)
+        if bornes[0] <= x <= bornes[1] and bornes[2] <= y <= bornes[3]:
+            lieux.append({"t": point["t"], "n": point.get("n", ""),
+                          "c": [c.strip().casefold() for c in point.get("c", [])],
+                          "lat": lat, "lon": lon, "x": x, "y": y})
+    return lieux
+
+
+def telecharger_lieux(bornes: tuple[float, float, float, float], destination: Path) -> None:
+    """Télécharger une source facultative, avec les mêmes limites Overpass que les locaux."""
+    ouest, sud, est, nord = VERS_WGS84.transform_bounds(
+        bornes[0], bornes[2], bornes[1], bornes[3], densify_pts=101)
+    cadre = f"({sud},{ouest},{nord},{est})"
+    filtres = ('["shop"]',
+               '["amenity"~"^(restaurant|fast_food|cafe|bar|pub|ice_cream|pharmacy|doctors|dentist|clinic|hospital|veterinary|kindergarten|childcare|school|college|university|driving_school|bank|post_office|marketplace|cinema|theatre|library)$"]',
+               '["leisure"~"^(fitness_centre|sports_centre)$"]', '["healthcare"]',
+               '["office"~"^(estate_agent|insurance)$"]',
+               '["tourism"~"^(hotel|museum|attraction)$"]')
+    requete = '[out:json][timeout:180];(' + ''.join(f'nwr{f}{cadre};' for f in filtres) + ');out center tags;'
+    erreurs = []
+    destination = Path(destination)
+    for serveur in ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"):
+        try:
+            with limite_overpass:
+                reponse = requests.post(serveur, data={"data": requete},
+                                        headers={"User-Agent": USER_AGENT}, timeout=190)
+            reponse.raise_for_status()
+            contenu = reponse.json()
+            if not isinstance(contenu.get("elements"), list) or contenu.get("remark"):
+                raise ValueError("Réponse Overpass incomplète")
+            lieux = []
+            for element in contenu["elements"]:
+                position = element if "lat" in element else (element.get("center") or {})
+                if position.get("lat") is None or position.get("lon") is None:
+                    continue
+                tags = element.get("tags", {})
+                cle = next((c for c in ("shop", "amenity", "leisure", "healthcare", "office", "tourism") if tags.get(c)), None)
+                if cle:
+                    lieux.append({"t": f"{cle}={tags[cle]}", "n": tags.get("name") or "",
+                                  "c": [c.strip().casefold() for c in tags.get("cuisine", "").split(";") if c.strip()],
+                                  "lat": position["lat"], "lon": position["lon"]})
+            lire_lieux(lieux, bornes)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            temporaire = destination.with_suffix(".json.part")
+            try:
+                temporaire.write_text(json.dumps(lieux, ensure_ascii=False), encoding="utf-8")
+                temporaire.replace(destination)
+            finally:
+                temporaire.unlink(missing_ok=True)
+            return
+        except (requests.RequestException, ValueError, OSError, KeyError, TypeError, AttributeError) as erreur:
             erreurs.append(str(erreur))
     raise ErreurDonnees("Échec des deux serveurs Overpass : " + " ; ".join(erreurs))
 
@@ -546,6 +630,53 @@ def _grille_nationale(archive: Path, chemin: Path, rafraichir: bool = False) -> 
     return grille
 
 
+def _profil_national(archive: Path, chemin: Path) -> np.ndarray:
+    """Garder l'ordre du CSV national et limiter la mémoire pendant sa lecture."""
+    if not chemin.exists():
+        colonnes = ("ind_snv", "ind_0_3", "ind_4_5", "ind_6_10", "ind_11_17", "ind_18_24",
+                    "ind_25_39", "ind_40_54", "ind_55_64", "ind_65_79", "ind_80p", "men", "men_pauv", "men_1ind")
+        valeurs = array("f")
+        with zipfile.ZipFile(archive) as zippe, zippe.open("carreaux_200m_met.csv") as source:
+            lecteur = csv.reader(io.TextIOWrapper(source, encoding="utf-8-sig", newline=""))
+            entete = next(lecteur)
+            indices = [entete.index(c) for c in colonnes]
+            for ligne in lecteur:
+                v = [float(ligne[i]) for i in indices]
+                valeurs.extend((v[0], v[1], v[2] + v[3], v[4], v[5], v[6], v[7] + v[8],
+                                v[9] + v[10], v[11], v[12], v[13]))
+        tableau = np.frombuffer(valeurs, dtype=np.float32).reshape(-1, len(COLONNES_PROFIL))
+        if not np.isfinite(tableau).all() or np.any(tableau < 0):
+            raise ErreurDonnees("Profil Insee négatif ou non fini.")
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        temporaire = chemin.with_suffix(".part.npy")
+        try:
+            np.save(temporaire, tableau)
+            temporaire.replace(chemin)
+        finally:
+            temporaire.unlink(missing_ok=True)
+    return np.load(chemin, mmap_mode="r")
+
+
+def lire_profil(archive: Path, dossier_cache: Path, x: np.ndarray, y: np.ndarray) -> dict | None:
+    """Aligner aussi les anciens CSV de ville ; une source manquante reste facultative."""
+    chemin = dossier_cache / "france_200m_profil.npy"
+    if not chemin.exists() and not archive.exists():
+        return None
+    with verrou_grille:
+        profils = _profil_national(archive, chemin)
+        national = dossier_cache / "france_200m.npy"
+        grille = np.load(national, mmap_mode="r") if national.exists() else _grille_nationale(archive, national)
+    if profils.shape != (len(grille), len(COLONNES_PROFIL)):
+        raise ErreurDonnees("Les caches nationaux Insee ne sont pas alignés.")
+    garde = ((grille[:, 0] >= x.min()) & (grille[:, 0] <= x.max())
+             & (grille[:, 1] >= y.min()) & (grille[:, 1] <= y.max()))
+    indices = {tuple(grille[i, :2]): i for i in np.flatnonzero(garde)}
+    selection = profils[[indices[(px, py)] for px, py in zip(x, y)]]
+    if not np.isfinite(selection).all() or np.any(selection < 0):
+        raise ErreurDonnees("Profil Insee négatif ou non fini.")
+    return {nom: selection[:, i] for i, nom in enumerate(COLONNES_PROFIL)}
+
+
 def lire_population(archive: Path, cache: Path,
                     bornes: tuple[float, float, float, float],
                     rafraichir: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -668,8 +799,9 @@ def charger_ville(code_insee: str, dossier: str | Path = "data",
                             return [], [f"{libelle} indisponibles pour cette ville (téléchargement impossible)."]
                         avertissements.append(f"{libelle} : actualisation impossible, données en cache conservées.")
                 contenu = json.loads(chemin.read_text(encoding="utf-8-sig"))
-                source = (lire_locaux(contenu, ville.bornes) if etape == "locaux"
-                          else lire_sirene(contenu, ville.bornes, date_reference))
+                source = (lire_locaux(contenu, ville.bornes) if etape == "locaux" else
+                          lire_lieux(contenu, ville.bornes) if etape == "lieux" else
+                          lire_sirene(contenu, ville.bornes, date_reference))
                 if not echec:
                     signaler(etape, "fait")
                 return source, avertissements
@@ -678,7 +810,7 @@ def charger_ville(code_insee: str, dossier: str | Path = "data",
                 avertissements.append(f"{libelle} indisponibles pour cette ville (source invalide).")
                 return [], avertissements
 
-        with ThreadPoolExecutor(max_workers=5) as threads:
+        with ThreadPoolExecutor(max_workers=6) as threads:
             taches = [threads.submit(executer, etape, present and not rafraichir, travail)
                       for etape, present, travail in (("restaurants", osm.exists(), restaurants),
                                                      ("activite", activite.exists(), activites),
@@ -688,7 +820,9 @@ def charger_ville(code_insee: str, dossier: str | Path = "data",
                                ("locaux", brut / f"locaux_{code}.json", telecharger_locaux,
                                 ville.bornes, "Locaux OSM et épiceries"),
                                ("sirene", brut / "sirene" / f"sirene_{code}.json", telecharger_sirene,
-                                code, "Locaux SIRENE"))]
+                                code, "Locaux SIRENE"),
+                               ("lieux", brut / f"lieux_{code}.json", telecharger_lieux,
+                                ville.bornes, "Commerces et services par type"))]
             concurrents, fusionnes, absents = taches[0].result()
             groupes = taches[1].result()
             x, y, population = taches[2].result()
@@ -701,9 +835,14 @@ def charger_ville(code_insee: str, dossier: str | Path = "data",
         locaux = fusionner_locaux(locaux_osm, sources[1])
         if locaux:
             avertissements.append("Locaux probablement libres, à vérifier : la disponibilité à la location n'est pas garantie.")
+        profil = None
+        try:
+            profil = lire_profil(archive, dossier / "cache", x, y)
+        except (ErreurDonnees, OSError, ValueError, KeyError, TypeError, IndexError, csv.Error, zipfile.BadZipFile):
+            avertissements.append("Profil des habitants indisponible : calcul avec la population totale.")
         return Ville(ville.nom, code, ville.contours, concurrents, x, y, population,
                      ville.population_officielle, fusionnes, absents, groupes,
-                     epiceries, locaux, avertissements)
+                     epiceries, locaux, avertissements, sources[2], profil)
     except ErreurDonnees:
         if ville is None:
             signaler("contour", "erreur")

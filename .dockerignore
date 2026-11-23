@@ -7,3 +7,5 @@ __pycache__
 .pytest-tmp
 *.pyc
 web/_*.html
+front/node_modules
+front/dist

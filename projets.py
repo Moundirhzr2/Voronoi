@@ -10,7 +10,9 @@ import secrets
 import sqlite3
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+import activites
 
 
 CHEMIN_BDD = Path(__file__).resolve().parent / "data" / "projets.db"
@@ -49,12 +51,30 @@ class Projet(BaseModel):
     concept: Literal["passage", "quartier"] = "passage"
     types: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=10)
     cuisine: str = Field(default="", max_length=60)
+    description: str = Field(default="", max_length=500)
+    activite: str | None = None
+    clientele: list[str] = Field(default_factory=list, max_length=5)
+    gamme: Literal["", "haut", "bas"] = ""
+    lieu: Literal["", "passage", "quartier"] = ""
     rayon: int | None = Field(default=1000, ge=300, le=3000)
     ecart: int = Field(default=800, ge=0, le=3000)
     rayon_concurrence: int = Field(default=500, ge=100, le=3000)
     n: int = Field(default=5, ge=1, le=20)
     reseau: list[SiteReseau] = Field(default_factory=list, max_length=100)
     adresses: list[Adresse] = Field(default_factory=list, max_length=200)
+
+    @field_validator("activite")
+    @classmethod
+    def activite_connue(cls, valeur):
+        if valeur is not None:
+            activites.valider(valeur)
+        return valeur
+
+    @field_validator("clientele")
+    @classmethod
+    def clienteles_connues(cls, valeur):
+        activites.valider("restaurant", valeur)
+        return valeur
 
 
 @contextmanager
@@ -82,7 +102,8 @@ def obtenir(identifiant: str) -> dict | None:
         ligne = base.execute("SELECT donnees, cree, modifie FROM projets WHERE id = ?",
                              (identifiant,)).fetchone()
     return ({"id": identifiant, "cree": ligne[1], "modifie": ligne[2],
-             "concept": "passage", **json.loads(ligne[0])}
+             "concept": "passage", "description": "", "activite": None,
+             "clientele": [], "gamme": "", "lieu": "", **json.loads(ligne[0])}
             if ligne else None)
 
 

@@ -1,4 +1,14 @@
 # Terroir : l'API sert aussi l'interface web ; une seule image, un seul processus.
+
+# 1. L'interface React, compilée par Vite. Node ne sert qu'à cette étape : il ne reste pas dans l'image finale.
+FROM node:24-slim AS interface
+WORKDIR /front
+COPY front/package.json front/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY front/ ./
+RUN npm run build
+
+# 2. Le serveur Python, qui sert l'API et le dossier dist/ de l'étape 1.
 FROM python:3.14-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -10,8 +20,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Seuls les modules du serveur : la ligne de commande, la validation et les tests restent dans le dépôt.
-COPY api.py donnees.py geometrie.py projets.py score.py ./
-COPY web ./web
+COPY api.py activites.py donnees.py geometrie.py opportunite.py projets.py score.py ./
+COPY --from=interface /front/dist ./front/dist
 
 # Données téléchargées (une fois par ville) et recherches enregistrées : dans un volume,
 # pour survivre aux mises à jour de l'image. Le serveur ne tourne pas en root.

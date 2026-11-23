@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections import Counter, OrderedDict
+from datetime import datetime, timezone
+import json
 from hashlib import sha256
 from html import escape, unescape
 import math
@@ -29,6 +31,8 @@ from donnees import (Concurrent, ErreurDonnees, Ville, VERS_METRES, VERS_WGS84, 
 import projets
 from projets import Position, Projet
 import score
+import activites
+import opportunite
 
 
 DOSSIER = Path(__file__).resolve().parent
@@ -49,6 +53,7 @@ ETAPES = (
     ("contour", "Contour de la commune"),
     ("restaurants", "Restaurants, cafés et restauration rapide"),
     ("activite", "Commerces, bureaux, écoles et arrêts"),
+    ("lieux", "Commerces et services par type"),
     ("habitants", "Habitants (carreaux Insee)"),
     ("locaux", "Locaux vides et épiceries"),
     ("sirene", "Ouvertures et fermetures (registre SIRENE)"),
@@ -60,6 +65,15 @@ ENTETES_SECURITE = {
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
 MESSAGES = {
+    "texte": "La description doit contenir entre 1 et 500 caractères.",
+    "email": "Indiquez une adresse e-mail valide.",
+    "sujet": "Sujet trop long.",
+    "message": "Votre message doit contenir entre 10 et 4 000 caractères.",
+    "description": "La description ne doit pas dépasser 500 caractères.",
+    "activite": "Une activité connue du catalogue est attendue.",
+    "clientele": "Au plus cinq clientèles connues sont attendues.",
+    "gamme": "Gamme attendue : haut, bas ou une chaîne vide.",
+    "lieu": "Préférence de lieu attendue : passage, quartier ou une chaîne vide.",
     "n": "Le nombre de sites doit être un entier entre 1 et 20.",
     "rayon": "Le rayon doit être compris entre 100 et 5000 mètres, ou valoir aucun.",
     "ecart": "L'écart doit être compris entre 0 et 3000 mètres.",
@@ -93,6 +107,25 @@ class Evaluation(BaseModel):
     cuisine: list[str] | None = None
     rayon: float | None = Field(default=1000, ge=100, le=5000)
     reseau: list[Position] = Field(default_factory=list, max_length=100)
+
+
+class DescriptionProjet(BaseModel):
+    """Description libre courte, avant le choix de la commune."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    texte: str = Field(min_length=1, max_length=500)
+
+
+class EvaluationOpportunite(BaseModel):
+    """Options commerciales partagées avec la recherche de sites."""
+
+    model_config = ConfigDict(extra="forbid")
+    activite: str
+    cuisine: list[str] = Field(default_factory=list)
+    clientele: list[str] = Field(default_factory=list)
+    gamme: str = ""
+    lieu: str = ""
+    points: list[Position] = Field(min_length=1, max_length=50)
 
 
 class LimiteProjets:
@@ -167,6 +200,8 @@ async def erreur_parametres(requete: Request, erreur: RequestValidationError) ->
         message = "Corps JSON invalide."
     elif nom == "rayon" and requete.url.path.startswith("/api/projets"):
         message = "Le rayon de la recherche doit être un entier entre 300 et 3000 mètres, ou null."
+    elif nom in ("activite", "clientele") and detail["type"] == "value_error":
+        message = str(detail["ctx"]["error"])
     return JSONResponse({"erreur": message}, status_code=400)
 
 
@@ -268,17 +303,24 @@ def obtenir_ville(code: str) -> tuple[Ville, JSONResponse]:
     return villes[code]
 
 
-def cellule_site(ville: Ville, concurrents: tuple[Concurrent, ...],
-                 position: tuple[float, float]) -> np.ndarray:
-    """Intersection exacte des demi-plans, bornée au rectangle de chargement.
+def cellule_site(ville: Ville, concurrents, position: tuple[float, float],
+                 rayon: float | None = None) -> np.ndarray:
+    """Intersection exacte des demi-plans, bornée au rectangle de chargement ou, avec un rayon,
+    au disque (64 côtés) sur lequel le moteur d'opportunité compte les habitants captés.
 
+    Les concurrents sont des objets à coordonnées x, y ou des positions (x, y) en mètres.
     Les calculs sont centrés sur le site pour éviter la soustraction de grands carrés.
     Un site confondu avec un concurrent ne capte rien, comme dans score.evaluer.
     """
     origine = np.asarray(position, dtype=float)
-    xmin, xmax, ymin, ymax = ville.bornes
-    polygone = np.array([[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]]) - origine
-    deltas = np.array([(c.x, c.y) for c in concurrents], dtype=float).reshape(-1, 2) - origine
+    if rayon is None:
+        xmin, xmax, ymin, ymax = ville.bornes
+        polygone = np.array([[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]]) - origine
+    else:
+        angles = np.linspace(0, 2 * np.pi, 64, endpoint=False)
+        polygone = rayon * np.column_stack((np.cos(angles), np.sin(angles)))
+    deltas = np.array([(c.x, c.y) if hasattr(c, "x") else c for c in concurrents],
+                      dtype=float).reshape(-1, 2) - origine
     distances2 = np.einsum("ij,ij->i", deltas, deltas)
     if np.any(distances2 == 0):
         return np.empty((0, 2))
@@ -307,6 +349,16 @@ def ajouter_cellule(ville: Ville, concurrents: tuple[Concurrent, ...], site: dic
     anneau = anneau_wgs84(np.vstack((points, points[0]))) if len(points) else []
     site["cellule"] = {"type": "Polygon", "coordinates": [anneau] if anneau else []}
     site["adresse"] = None
+
+
+def ajouter_cellules_opportunite(etat: dict, sites: list[dict]) -> list[dict]:
+    """La zone où le site serait l'établissement le plus proche de son activité (Voronoï),
+    limitée au disque de 2 × rayon où le moteur compte ces habitants : le dessin correspond au chiffre."""
+    for site in sites:
+        points = cellule_site(etat["ville"], etat["positions"], (site["x"], site["y"]), 2 * etat["profil"]["rayon"])
+        anneau = anneau_wgs84(np.vstack((points, points[0]))) if len(points) else []
+        site["cellule"] = {"type": "Polygon", "coordinates": [anneau] if anneau else []}
+    return sites
 
 
 def positions_metriques(points: list[Position]) -> tuple[tuple[float, float], ...]:
@@ -474,6 +526,38 @@ def evaluer(code: str, demande: Evaluation) -> dict:
     return {"points": sites}
 
 
+class MessageContact(BaseModel):
+    """Message du formulaire « Contactez-nous » de l'accueil."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    nom: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=200, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    sujet: str = Field(default="", max_length=60)
+    message: str = Field(min_length=10, max_length=4000)
+    # Champ piège, invisible dans la page : une personne le laisse vide, un robot qui remplit tout le remplit.
+    site: str = Field(default="", max_length=200)
+
+
+verrou_contacts = Lock()
+# Le formulaire est ouvert à tous : au-delà de cette taille (environ 2 000 messages), on n'écrit plus, le disque reste protégé.
+TAILLE_MAX_CONTACTS = 2_000_000
+
+
+@app.post("/api/contact", status_code=201)
+def contacter(demande: MessageContact) -> dict:
+    """Garder le message dans data/contacts.jsonl (une ligne JSON par message), à relire ou à brancher sur un envoi d'e-mail."""
+    if demande.site:
+        return {"ok": True}  # robot : même réponse qu'un envoi réussi, rien n'est gardé
+    chemin = DOSSIER / "data" / "contacts.jsonl"
+    ligne = {"recu": datetime.now(timezone.utc).isoformat(timespec="seconds"), **demande.model_dump(exclude={"site"})}
+    with verrou_contacts:
+        if chemin.exists() and chemin.stat().st_size > TAILLE_MAX_CONTACTS:
+            raise HTTPException(429, "Trop de messages reçus pour le moment. Réessayez plus tard.")
+        with chemin.open("a", encoding="utf-8") as fichier:
+            fichier.write(json.dumps(ligne, ensure_ascii=False) + "\n")
+    return {"ok": True}
+
+
 @app.post("/api/projets", status_code=201)
 def creer_projet(projet: Projet) -> dict:
     """Enregistrer une nouvelle étude."""
@@ -504,6 +588,65 @@ def supprimer_projet(identifiant: str) -> Response:
     if not projets.supprimer(identifiant):
         raise HTTPException(404, "Recherche introuvable.")
     return Response(status_code=204)
+
+
+@app.get("/api/activites")
+def catalogue_activites() -> dict:
+    """Fournir les choix publics sans exposer les paramètres internes de calcul."""
+    return {"activites": [{k:e[k] for k in ("cle", "libelle", "famille", "cuisines")}
+                          for e in activites.CATALOGUE.values()],
+            "clienteles": [{"cle":c,"libelle":l} for c,l in activites.CLIENTELES.items()],
+            "gammes": [{"cle":c,"libelle":l} for c,l in activites.GAMMES.items()]}
+
+
+@app.post("/api/projet/analyser")
+def analyser_projet(demande: DescriptionProjet) -> dict:
+    """Interpréter le texte sans source distante."""
+    return activites.analyser(demande.texte)
+
+
+def obtenir_opportunite(code, activite, cuisine, clientele, gamme, lieu):
+    """Valider les options avant de charger les données communales."""
+    valider_code(code)
+    try:
+        activites.valider(activite, clientele or [], gamme, lieu)
+    except ValueError as erreur:
+        raise score.ErreurScore(str(erreur)) from None
+    ville = obtenir_ville(code)[0]
+    return opportunite.distribution(ville, activite, cuisine or [], clientele or [], gamme, lieu)
+
+
+@app.get("/api/villes/{code}/opportunites")
+def opportunites(code: str, activite: str, cuisine: list[str] | None = Query(None),
+                 clientele: list[str] | None = Query(None), gamme: str = "", lieu: str = "",
+                 n: int = Query(5, ge=1, le=20)) -> dict:
+    """Recommander des emplacements pour l'activité et la clientèle choisies."""
+    etat = obtenir_opportunite(code, activite, cuisine, clientele, gamme, lieu)
+    resultat = opportunite.recommander(etat, n)
+    ajouter_cellules_opportunite(etat, resultat["sites"])
+    return resultat
+
+
+@app.get("/api/villes/{code}/opportunites/carreaux")
+def carreaux_opportunites(code: str, activite: str, cuisine: list[str] | None = Query(None),
+                         clientele: list[str] | None = Query(None), gamme: str = "", lieu: str = "",
+                         n: int = Query(5, ge=1, le=20)) -> dict:
+    """Noter les carreaux de 200 m avec la même distribution que les suggestions."""
+    etat = obtenir_opportunite(code, activite, cuisine, clientele, gamme, lieu)
+    centres = etat["points"][:etat["n_grille"]]
+    coins = centres[:,None,:] + np.array([[-100,-100],[100,-100],[100,100],[-100,100],[-100,-100]])
+    anneaux = np.asarray(anneau_wgs84(coins.reshape(-1,2))).reshape(-1,5,2).tolist()
+    valeurs = opportunite.percentile(etat["totaux"][:len(centres)],etat["totaux"])
+    return {"carreaux": {"type":"FeatureCollection", "features":[
+        {"type":"Feature", "geometry":{"type":"Polygon", "coordinates":[anneau]},
+         "properties":{"note":round(float(note),1)}} for anneau,note in zip(anneaux,valeurs)]}}
+
+
+@app.post("/api/villes/{code}/opportunites/evaluer")
+def evaluer_opportunites(code: str, demande: EvaluationOpportunite) -> dict:
+    """Situer chaque adresse parmi les mêmes candidats que la carte."""
+    etat = obtenir_opportunite(code, demande.activite, demande.cuisine, demande.clientele, demande.gamme, demande.lieu)
+    return {"points": ajouter_cellules_opportunite(etat, opportunite.evaluer(etat, positions_metriques(demande.points)))}
 
 
 def origine_requete(scope) -> str:
@@ -557,7 +700,9 @@ class Interface(StaticFiles):
                 url = urlsplit(adresse)
             except ValueError:
                 return lien[0]
-            if url.scheme or adresse.startswith("//") or not url.path:
+            # assets/ : fichiers de Vite, déjà nommés d'après leur contenu. Un « ?v= » ferait charger deux fois le même
+            # module ES (avec et sans la requête), donc deux copies de React.
+            if url.scheme or adresse.startswith("//") or not url.path or url.path.lstrip("/").startswith("assets/"):
                 return lien[0]
             relatif = unquote(url.path)
             parent = Path(chemin).parent.relative_to(Path(self.directory).resolve())
@@ -585,7 +730,10 @@ class Interface(StaticFiles):
         reponse = await super().get_response(path, scope)
         chemin = getattr(reponse, "path", None)
         cache = "no-cache"
-        if chemin is not None and Path(chemin).suffix.lower() == ".html":
+        # Vite met l'empreinte du contenu dans le nom des fichiers de assets/ : ils ne changent jamais.
+        if scope["path"].startswith("/assets/") and reponse.status_code in (200, 304):
+            cache = "public, max-age=31536000, immutable"
+        elif chemin is not None and Path(chemin).suffix.lower() == ".html":
             contenu = await run_in_threadpool(self.reecrire_html, chemin, origine_requete(scope))
             reponse = HTMLResponse(contenu, status_code=reponse.status_code)
             if scope["method"] == "HEAD":
@@ -600,9 +748,11 @@ class Interface(StaticFiles):
         return reponse
 
 
+# L'interface React compilée (« npm run build » dans front/) ; à défaut, l'ancienne interface de web/.
+INTERFACE = next((d for d in (DOSSIER / "front" / "dist", DOSSIER / "web") if d.is_dir()), None)
 # Le montage vient après les routes API pour ne pas les masquer.
-if (DOSSIER / "web").is_dir():
-    app.mount("/", Interface(directory=DOSSIER / "web", html=True), name="web")
+if INTERFACE:
+    app.mount("/", Interface(directory=INTERFACE, html=True), name="web")
 else:
     @app.get("/")
     def accueil() -> PlainTextResponse:
