@@ -1,41 +1,36 @@
 import { lazy, Suspense } from "react";
 import { motion } from "motion/react";
-import { RESSORT, SORTIE } from "../lib/mouvement.js";
-import Cadre from "./Cadre.jsx";
+import { RESSORT } from "../lib/mouvement.js";
 import Composeur from "./Composeur.jsx";
 import Lanceur from "./Lanceur.jsx";
-import Ondes from "./Ondes.jsx";
+import TitreVerre from "./TitreVerre.jsx";
 
 // La carte (MapLibre, le plus gros morceau de la page) se charge à part : le titre et la barre s'affichent sans l'attendre.
 const Planche = lazy(() => import("./Planche.jsx"));
 
-// Ordre d'arrivée : les deux lignes du titre, le chapeau, la barre ; la carte monte à côté. Des fondus courts, sans effet de manche.
-const monte = (rang) => ({ initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 }, transition: { ...RESSORT, delay: 0.05 + rang * 0.07 } });
+const monte = (rang) => ({ initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 }, transition: { ...RESSORT, delay: 0.45 + rang * 0.08 } });
 
-/* Ouverture : la promesse, la barre pour décrire son projet, et une vraie carte de Mulhouse qu'on peut cliquer. */
+/* Ouverture : la vraie carte de Mulhouse en fond, plein écran ; au milieu, le nom en très grand, une phrase et la barre
+   pour décrire son projet. Un voile blanc doux derrière la colonne garde le texte lisible ; autour, la carte reste cliquable. */
 export default function Ouverture() {
   return (
     <section className="ouverture" id="ouverture" aria-labelledby="titre">
-      {/* « layout » : quand la barre d'adresse s'ouvre, la colonne recentrée glisse au lieu de sauter. */}
-      <motion.div className="ouverture-texte" layout="position" transition={RESSORT}>
+      <div className="ouverture-texte">
         <h1 id="titre">
-          <motion.span className="ligne" {...monte(0)}>Ouvrez votre commerce</motion.span>{" "}
-          <motion.span className="ligne" {...monte(1)}>au bon endroit.</motion.span>
+          {/* Le mot en verre est un dessin ; les lecteurs d'écran lisent la phrase cachée. */}
+          <TitreVerre />
+          <span className="visuellement-cache">Terroir : ouvrez votre commerce au bon endroit</span>
         </h1>
-        <motion.p className="chapeau" {...monte(2)}>
-          Décrivez votre projet en une phrase. <span translate="no">Terroir</span> compare chaque rue de votre ville et vous montre où ouvrir.
-        </motion.p>
-        <motion.div className="ouverture-action" {...monte(3)}>
+        <motion.p className="accroche" {...monte(0)}>Décrivez votre commerce en une phrase, Terroir vous montre où l'ouvrir.</motion.p>
+        <motion.div className="ouverture-action" {...monte(1)}>
           <Composeur />
           <Lanceur />
         </motion.div>
-      </motion.div>
-      <motion.div className="ouverture-planche" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: SORTIE, delay: 0.2 }}>
-        <Ondes />
-        <Suspense fallback={<Cadre attente />}>
-          <Planche />
-        </Suspense>
-      </motion.div>
+      </div>
+      {/* Après le texte dans le document (la barre vient en premier au clavier), derrière lui à l'écran. */}
+      <Suspense fallback={<div className="ouverture-carte" />}>
+        <Planche />
+      </Suspense>
     </section>
   );
 }

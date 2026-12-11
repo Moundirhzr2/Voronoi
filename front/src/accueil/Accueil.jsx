@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { allerAuProjet } from "./allerAuProjet.js";
 import Entete from "./Entete.jsx";
 import Ouverture from "./Ouverture.jsx";
+import Vitrine from "./Vitrine.jsx";
 import Methode from "./Methode.jsx";
 import Projets, { useRecherches } from "./Projets.jsx";
 import { Pied, Preuve, Questions, Terrain } from "./Sections.jsx";
@@ -26,6 +27,7 @@ export default function Accueil() {
       <Entete avecRecherches={recherches.liste.length > 0} />
       <main>
         <Ouverture />
+        <Vitrine />
         <Terrain />
         <Methode />
         <Preuve />

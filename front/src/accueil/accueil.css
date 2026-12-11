@@ -72,29 +72,48 @@ main > section:focus { outline: none; }
 .entete-action:hover { background: var(--accent-fonce); }
 .entete-action:active { scale: .97; }
 
-/* ---------- Ouverture : à gauche la promesse et la barre de recherche, à droite une vraie carte de Mulhouse ---------- */
-.ouverture { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); column-gap: clamp(40px, 4.5vw, 72px); align-items: center;
-  min-height: calc(100dvh - 72px); padding: 12px 0 40px; }
-/* Fond de l'ouverture : des ondes de chalandise centrées sur la carte (voir Ondes.jsx). Elles sortent du cadre de la page :
-   la largeur est coupée au bord de la fenêtre (clip ne crée pas de zone de défilement, l'en-tête reste collant). */
+/* ---------- Ouverture : la carte de Mulhouse en plein fond, le nom en très grand au milieu, la barre dessous ---------- */
 html:has(body.accueil), body.accueil { overflow-x: clip; }
-.ouverture-planche { position: relative; isolation: isolate; }
-/* Deux masques croisés : les ondes pâlissent avec la distance, et s'effacent vers la colonne de texte pour la laisser nette. */
-.ondes { position: absolute; left: 50%; top: 50%; z-index: -1; width: 2200px; height: 2200px; translate: -50% -50%; overflow: visible; pointer-events: none;
-  -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent 100%), linear-gradient(to right, transparent 18%, #000 40%);
-  -webkit-mask-composite: source-in;
-  mask-image: radial-gradient(closest-side, #000 30%, transparent 100%), linear-gradient(to right, transparent 18%, #000 40%);
-  mask-composite: intersect; }
-.ouverture-texte { display: grid; gap: 28px; align-content: center; justify-items: start; margin-bottom: clamp(0px, 5vh, 56px); }
-.ouverture h1 { font-size: clamp(38px, 4.1vw, 60px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; text-wrap: initial; }
-.ouverture h1 .ligne { display: block; white-space: nowrap; }
+/* L'ouverture prend toute la largeur de la page ; les sections suivantes gardent leur colonne de 1200 px. */
+.accueil main:has(> .ouverture) { max-width: none; }
+.accueil main:has(> .ouverture) > :not(.ouverture) { max-width: 1200px; margin-inline: auto; }
+/* La carte est en z-index négatif dans l'ouverture : le titre se fond dans elle (mix-blend-mode), le texte reste dessus. */
+.ouverture { position: relative; isolation: isolate; display: grid; place-items: center; margin-inline: -40px;
+  min-height: max(680px, calc(100dvh - 72px)); padding: 56px 40px 112px; background: #f3f3f1; }
+.ouverture-texte { position: relative; display: grid; justify-items: center; width: min(1120px, 100%); text-align: center; pointer-events: none; }
+/* Un voile blanc très doux sous le titre, derrière la phrase et la barre : elles se lisent, et le titre garde la carte nette
+   derrière lui (c'est elle que ses lettres de verre floutent). */
+.ouverture-texte::before { content: ""; position: absolute; inset: 26% -8% -16%; z-index: -1;
+  background: radial-gradient(closest-side, rgb(255 255 255 / .8), rgb(255 255 255 / .5) 55%, rgb(255 255 255 / 0)); }
+.ouverture h1 { line-height: 1; }
+/* Le nom en verre griotte (voir TitreVerre.jsx) : un dessin au rapport 1000 × 150. Le verre est un dégradé griotte
+   transparent (la carte se voit à travers), plus clair en haut comme un reflet, plus profond en bas. */
+.titre-verre { position: relative; display: block; width: min(1000px, 88vw); aspect-ratio: 1000 / 150; }
+.titre-traits { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.titre-traits text { font-family: var(--sans); font-size: 130px; font-weight: 800; letter-spacing: 39px; }
+.teinte-haut { stop-color: #ffe4ec; stop-opacity: .7; }
+.teinte-milieu { stop-color: var(--accent); stop-opacity: .5; }
+.teinte-coeur { stop-color: var(--accent); stop-opacity: .62; }
+.teinte-bas { stop-color: var(--accent-fonce); stop-opacity: .74; }
+.titre-ombre-couleur { flood-color: rgb(150 20 52); flood-opacity: .36; }
+.titre-bord-sombre { flood-opacity: .45; }
+/* Petit écran : le dessin est réduit au tiers ; l'ombre et le bord sombre appuient davantage pour que le mot se lise. */
+@media (max-width: 899px) {
+  .titre-verre { width: 92vw; }
+  .titre-ombre-couleur { flood-opacity: .5; }
+  .titre-bord-sombre { flood-opacity: .7; }
+}
+/* Réduire la transparence : le verre devient griotte plein. */
+@media (prefers-reduced-transparency: reduce) {
+  .teinte-haut, .teinte-milieu, .teinte-coeur, .teinte-bas { stop-opacity: 1; }
+}
+.accroche { max-width: 40em; margin: 32px 0 0; font-size: 19px; line-height: 1.5; color: var(--ink-2); text-wrap: balance; }
 .chapeau { margin: 0; max-width: 42ch; font-size: 18px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
-.ouverture-action { display: grid; gap: 14px; justify-items: start; width: 100%; }
-.ouverture-action > :is(.compris, .etat-envoi, .lien-action) { margin-left: 24px; }
+.ouverture-action { display: grid; gap: 18px; justify-items: center; width: min(760px, 100%); margin-top: 44px; pointer-events: auto; }
 
 /* Barre de recherche en pilule : deux segments (projet, ville) et le bouton. Active, la barre grisonne et le segment
    en cours devient une pilule blanche en relief : on voit où l'on écrit. */
-.composeur { position: relative; display: grid; grid-template-columns: minmax(0, 1.55fr) auto minmax(0, 1fr) auto; align-items: center; width: 100%; height: 68px;
+.composeur { position: relative; display: grid; grid-template-columns: minmax(0, 1.3fr) auto minmax(0, 1fr) auto; align-items: center; width: 100%; height: 68px;
   padding-right: 8px; border: 1px solid var(--line); border-radius: var(--r-pilule); background: var(--paper); box-shadow: var(--ombre); transition: background-color .25s var(--ease); }
 .composeur:focus-within { background: var(--surface-strong); }
 .segment { position: relative; display: grid; align-content: center; gap: 1px; min-width: 0; height: 66px; padding: 0 24px; border-radius: var(--r-pilule);
@@ -137,48 +156,137 @@ html:has(body.accueil), body.accueil { overflow-x: clip; }
 .lanceur-etat { margin: 4px 0 0 24px; font-size: 14px; color: var(--erreur); }
 .lanceur-etat:empty { display: none; }
 
-/* La carte de Mulhouse : une carte flottante (20 px de rayon, la seule ombre) ; l'information tient dans deux cartes blanches. */
-.planche { position: relative; height: clamp(500px, calc(100dvh - 72px - 56px), 820px); margin: 0; overflow: hidden; border-radius: var(--r-grand); background: #f3f3f1; box-shadow: var(--ombre); }
-.planche-carte { position: absolute; inset: 0; }
+/* La carte en fond : toute l'ouverture. Le bas se fond dans la page. */
+.ouverture-carte { position: absolute; inset: 0; z-index: -2; overflow: hidden; }
 /* Deux classes : le CSS de MapLibre (chargé après) pose « position: relative » sur .maplibregl-map. */
-.planche-carte .carte-demo { position: absolute; inset: 0; view-transition-name: carte; }
+.ouverture-carte .carte-demo { position: absolute; inset: 0; view-transition-name: carte; }
 .carte-demo .maplibregl-canvas { cursor: crosshair; }
-.planche-attente { position: absolute; inset: 0; background: #f3f3f1; }
-.planche-info { position: absolute; top: 16px; left: 16px; z-index: 2; display: grid; gap: 10px; width: min(324px, calc(100% - 32px)); padding: 14px 16px;
-  border-radius: var(--r-card); background: var(--paper); box-shadow: var(--ombre); }
-.planche-titre { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.planche-titre strong { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
-.planche-titre span { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.planche-sous { margin: -6px 0 0; font-size: 13px; line-height: 1.4; color: var(--ink-3); }
-.planche-aide { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 500; color: var(--ink); }
-.planche-aide svg { flex: none; font-size: 16px; }
-.planche-legende { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-2); }
-.planche-legende > span { display: inline-flex; align-items: center; gap: 6px; }
-.pastille-mini { display: inline-grid; place-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-pilule); background: var(--paper); color: var(--ink);
-  font: 700 10px/1 var(--sans); box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 1px 2px rgb(0 0 0 / .2); }
-.pastille-mini[data-niveau="4"] { background: var(--accent); color: #fff; }
-.pastille-mini[data-niveau="3"] { color: var(--accent-fonce); }
-.pastille-mini[data-niveau="1"] { color: var(--ink-3); }
-.degrade-zones { display: inline-block; width: 22px; height: 10px; border-radius: 3px; background: linear-gradient(90deg, #fde3e8, #e8667f 70%, #d4234f); }
-.point-resto { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px var(--paper); }
+.carte-voile { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom, rgb(255 255 255 / 0) 88%, var(--canvas)); }
+/* Les cinq meilleurs coins : un rond numéroté ; le nom de la rue et la note au survol ; le coin affiché passe en encre. */
+.repere { position: relative; display: block; width: 34px; height: 34px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.repere-rang { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--paper); color: var(--ink); font: 700 14px/1 var(--sans);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 4px 12px rgb(0 0 0 / .18); transition: background-color .2s var(--ease), color .2s var(--ease), scale .2s var(--ease); }
+.repere-nom { position: absolute; bottom: calc(100% + 8px); left: 50%; padding: 5px 9px; translate: -50% 4px; border-radius: 6px; background: var(--paper); opacity: 0;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 2px 8px rgb(0 0 0 / .12); font: 500 12px/1.2 var(--sans); color: var(--ink); white-space: nowrap;
+  font-variant-numeric: tabular-nums; pointer-events: none; transition: opacity .15s var(--ease), translate .15s var(--ease); }
+.repere:hover .repere-nom, .repere:focus-visible .repere-nom { opacity: 1; translate: -50% 0; }
+.repere:hover .repere-rang { scale: 1.08; }
+.repere[aria-pressed="true"] .repere-rang { background: var(--ink); color: #fff; scale: 1.12; }
+.repere:focus-visible { outline: none; }
+.repere-cache { visibility: hidden; }
+.repere:focus-visible .repere-rang { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* Agrandir : une pilule blanche en bas à gauche, qui ouvre la carte de travail en plein écran. */
-.agrandir { position: absolute; left: 16px; bottom: 16px; z-index: 2; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px;
+.agrandir { position: absolute; left: 24px; bottom: 24px; z-index: 2; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px;
   border: 0; border-radius: var(--r-pilule); background: var(--paper); box-shadow: var(--ombre); color: var(--ink); font: 600 14px/1 var(--sans); cursor: pointer;
   touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color .2s var(--ease), scale .15s var(--ease); }
 .agrandir:hover { background: var(--sunken); }
 .agrandir:active { scale: .97; }
 .agrandir:disabled { cursor: progress; color: var(--ink-3); }
 .agrandir svg { font-size: 16px; }
-/* La fiche : la note en grand, comme le moment fort d'une page de logement. */
-.demo-fiche { position: absolute; right: 16px; bottom: 16px; z-index: 2; display: grid; gap: 6px; width: min(320px, calc(100% - 32px)); padding: 18px 20px;
-  border-radius: var(--r-card); background: var(--paper); box-shadow: var(--ombre); }
-.demo-lieu { margin: 0; overflow: hidden; font-size: 13px; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
-.demo-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 0; }
-.demo-note strong { min-width: 2.1ch; font: 700 44px/1 var(--sans); letter-spacing: -0.045em; color: var(--ink); font-variant-numeric: tabular-nums; }
-.demo-sur { margin-right: 10px; font-size: 15px; color: var(--ink-3); }
-.demo-mot { font-size: 15px; font-weight: 600; color: var(--ink); }
-.demo-detail { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
-.demo-fiche .lien-action { justify-self: start; margin-top: 6px; font-size: 14px; }
+/* La fiche en verre, en bas à droite : l'adresse et sa note, puis une ligne et le bouton. */
+.demo-fiche { position: absolute; right: 24px; bottom: 24px; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; box-sizing: border-box;
+  width: min(380px, calc(100% - 48px)); padding: 16px 18px; border-radius: var(--r-grand); }
+.fiche-haut { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.demo-lieu { min-width: 0; margin: 0; overflow: hidden; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink);
+  text-overflow: ellipsis; white-space: nowrap; }
+.demo-note { display: inline-flex; flex: none; align-items: baseline; gap: 2px; margin: 0; padding: 5px 9px; border-radius: var(--r-control); background: rgb(0 0 0 / .05);
+  font-variant-numeric: tabular-nums; }
+.demo-note strong { font: 700 17px/1 var(--sans); color: var(--ink); }
+.demo-note span { font-size: 12px; color: var(--ink-3); }
+.demo-note[data-niveau="4"] { background: var(--accent-teinte); }
+.demo-note[data-niveau="4"] strong { color: var(--accent-fonce); }
+.demo-detail { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.demo-detail b { font-weight: 600; color: var(--ink); }
+.fiche-bas { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.fiche-bouton { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border: 0; border-radius: var(--r-control);
+  background: var(--ink); color: #fff; font: 600 14px/1 var(--sans); cursor: pointer; box-shadow: 0 6px 16px -6px rgb(0 0 0 / .45);
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color .2s var(--ease), scale .15s var(--ease); }
+.fiche-bouton:hover { background: #333; }
+.fiche-bouton:active { scale: .97; }
+.fiche-bouton:disabled { opacity: .6; cursor: progress; }
+.fiche-bouton:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.fiche-bouton svg { font-size: 15px; }
+
+/* ---------- Voronoï : la vitrine (d'après les « World Airports Voronoi » de Jason Davies) ----------
+   Peu de mots, le dessin explique : une grande carte des zones en teintes douces, puis deux figures (le point le plus
+   loin, le plus isolé), chacune avec un chiffre. Dessin en SVG, traits d'épaisseur constante (non-scaling-stroke). */
+.vitrine { display: grid; gap: 28px; padding: 104px 0 0; }
+/* À gauche le titre, les commandes et la fiche du survol (collés pendant le défilement) ; à droite la carte, carrée. */
+.vitrine-haut { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 56px; align-items: start; }
+.vitrine-cote { position: sticky; top: 120px; display: grid; gap: 24px; }
+.vitrine-tete { display: grid; gap: 12px; }
+.vitrine-tete p:not(.surtitre) { margin: 0; font-size: 17px; line-height: 1.5; color: var(--ink-3); }
+.surtitre { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-fonce); }
+/* Les établissements : un sélecteur segmenté, la pilule active en blanc relevé. */
+.segmente { display: flex; padding: 4px; border-radius: var(--r-pilule); background: var(--surface-strong); }
+.segmente button { flex: 1 0 auto; height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-pilule); background: none; color: var(--ink-2); font: 500 14px/1 var(--sans);
+  cursor: pointer; touch-action: manipulation; transition: background-color .2s var(--ease), color .2s var(--ease), box-shadow .2s var(--ease); }
+.segmente button:hover { color: var(--ink); }
+.segmente button[aria-checked="true"] { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 2px 8px rgb(0 0 0 / .06); }
+.segmente button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bascules { display: flex; flex-wrap: wrap; gap: 8px; }
+.bascule { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-pilule);
+  background: var(--paper); color: var(--ink); font: 500 14px/1 var(--sans); cursor: pointer; touch-action: manipulation;
+  transition: border-color .2s var(--ease), scale .15s var(--ease); }
+.bascule:hover { border-color: var(--ink-3); }
+.bascule:active { scale: .97; }
+.bascule:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bascule-temoin { position: relative; width: 26px; height: 16px; border-radius: 8px; background: var(--line); transition: background-color .2s var(--ease); }
+.bascule-temoin::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: translate .2s var(--ease); }
+.bascule[aria-pressed="true"] .bascule-temoin { background: var(--accent); }
+.bascule[aria-pressed="true"] .bascule-temoin::after { translate: 10px 0; }
+
+.vitrine-carte { position: relative; aspect-ratio: 1; margin: 0; overflow: hidden; border-radius: var(--r-grand); background: #fff; box-shadow: var(--ombre); }
+.vitrine-carte .dessin { transition: opacity .3s var(--ease); }
+.vitrine-carte.charge .dessin { opacity: .45; }
+.dessin { display: block; width: 100%; height: 100%; touch-action: manipulation; }
+.dessin-attente { width: 100%; height: 100%; background: #f6f6f4; }
+.dessin-fond { fill: #f6f6f4; }
+.dessin-habite { fill: #e7e7e3; }
+.dessin-habite.dense { fill: #d9d9d4; }
+.dessin-cellules path { fill-opacity: .6; stroke: rgb(20 20 20 / .55); stroke-width: .7; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.dessin-cellules.traits path { fill: none; stroke: rgb(20 20 20 / .2); }
+/* Seules les cellules de la grande carte réagissent au pointeur ; tout le reste le laisse passer. */
+.dessin path, .dessin circle, .dessin rect { pointer-events: none; }
+.vitrine-carte .dessin-cellules path { pointer-events: auto; cursor: crosshair; }
+.dessin-survol .actif { fill: var(--accent); fill-opacity: .78; stroke: var(--accent-fonce); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.dessin-survol .voisin { fill: var(--accent); fill-opacity: .2; stroke: var(--accent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.dessin-voile { fill: #fff; fill-opacity: .62; }
+.dessin-contour { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.dessin-delaunay { fill: none; stroke: var(--accent-fonce); stroke-opacity: .6; stroke-width: .8; vector-effect: non-scaling-stroke; }
+.dessin-cercles circle { fill: none; stroke: rgb(20 20 20 / .22); stroke-width: .6; vector-effect: non-scaling-stroke; }
+.dessin-points { fill: none; stroke: var(--ink); stroke-width: 3.4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.cercle-vide { fill: rgb(212 35 79 / .07); stroke: var(--accent); stroke-width: 2.2; vector-effect: non-scaling-stroke; }
+.point-loin { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.cercle-marche { fill: none; stroke: var(--ink); stroke-opacity: .55; stroke-width: 1.2; stroke-dasharray: 2 5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.cercle-ecarte { fill: none; stroke: var(--ink-3); stroke-width: 1.3; stroke-dasharray: 7 6; vector-effect: non-scaling-stroke; }
+.triangle-vide { fill: rgb(212 35 79 / .08); stroke: var(--accent-fonce); stroke-width: 1; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.sommets { fill: none; stroke: var(--accent-fonce); stroke-width: 8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.cellule-isolee { fill: var(--accent); fill-opacity: .16; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.lien-voisin { fill: none; stroke: var(--accent-fonce); stroke-width: 1.8; stroke-dasharray: 5 5; vector-effect: non-scaling-stroke; }
+
+/* La fiche du survol : deux lignes, de hauteur fixe pour que rien ne saute. */
+.vitrine-fiche { display: grid; align-content: center; gap: 4px; min-height: 72px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--r-card);
+  background: var(--paper); font-size: 14px; line-height: 1.4; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vitrine-fiche strong { overflow: hidden; font-size: 16px; font-weight: 600; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.fiche-vide { color: var(--ink-3); }
+
+/* Les deux figures : le dessin, puis un titre, un chiffre et (pour le point) les critères en pastilles. */
+.vitrine-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; margin-top: 32px; }
+.vitrine-figure { display: grid; gap: 20px; align-content: start; margin: 0; }
+.vitrine-figure figcaption { display: grid; gap: 10px; justify-items: start; }
+.vitrine-figure h3 { font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.chiffre { margin: 0; font-size: 16px; color: var(--ink-2); }
+.chiffre strong { margin-right: 8px; font-size: 34px; font-weight: 700; letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.figure-dessin { position: relative; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: var(--r-grand); background: #fff; box-shadow: var(--ombre); }
+.figure-etiquette { position: absolute; padding: 4px 8px; translate: -50% -100%; border-radius: 6px; background: var(--paper);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 2px 8px rgb(0 0 0 / .12); font: 600 12px/1.2 var(--sans); color: var(--ink-2); white-space: nowrap; pointer-events: none; }
+.figure-etiquette.accent { background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgb(212 35 79 / .35); }
+.criteres { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.criteres li { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--r-pilule); background: var(--accent-teinte);
+  font-size: 13px; font-weight: 600; color: var(--accent-fonce); }
 
 /* ---------- Sur le terrain : deux rues réelles, photo d'abord, la note en légende ---------- */
 .terrain { display: grid; gap: 32px; padding: 96px 0 0; }
@@ -314,15 +422,21 @@ html:has(body.accueil), body.accueil { overflow-x: clip; }
 .pied-legal { max-width: 1200px; margin: 0 auto; padding: 22px 40px 28px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-3); box-sizing: content-box; }
 
 /* ---------- Tablette : une seule colonne ; la carte passe en paysage sous la barre ---------- */
+@media (max-width: 1279px) {
+  .ouverture { padding-bottom: 470px; }
+}
+
 @media (max-width: 1179px) {
-  .ouverture { grid-template-columns: minmax(0, 1fr); row-gap: 40px; min-height: 0; padding: 40px 0 0; }
-  .ouverture-texte { max-width: 680px; margin-bottom: 0; }
-  .ouverture h1 { font-size: clamp(38px, 5.6vw, 56px); }
-  .planche { height: clamp(460px, 60vw, 600px); }
   .methode { grid-template-columns: minmax(0, 1fr); }
   .preuve { grid-template-columns: minmax(0, 1fr); }
   .contact, .questions { grid-template-columns: minmax(0, 1fr); }
   .questions .section-tete { position: static; }
+  /* Une colonne : texte et filtres, la carte, puis la fiche du survol juste sous la carte. */
+  .vitrine-haut { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .vitrine-cote { position: static; display: contents; }
+  .vitrine-tete { max-width: 680px; }
+  .vitrine-carte { order: 4; }
+  .vitrine-fiche { order: 5; }
 }
 
 /* ---------- Téléphone ---------- */
@@ -332,26 +446,20 @@ html:has(body.accueil), body.accueil { overflow-x: clip; }
   .entete-action { margin-left: auto; height: 40px; padding: 0 14px; font-size: 14px; }
   .menu-bouton { width: 40px; height: 40px; }
   .menu-site { inset-block-start: 68px; }
-  .ouverture { row-gap: 32px; padding-top: 24px; }
-  /* Téléphone : la carte est sous le texte ; les ondes l'entourent sans fondu latéral. */
-  .ondes { width: 1300px; height: 1300px; -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent 100%); mask-image: radial-gradient(closest-side, #000 30%, transparent 100%); }
-  .ouverture-texte { gap: 22px; }
-  /* Les phrases reviennent à la ligne : le titre reste équilibré sur trois lignes. */
-  .ouverture h1 { font-size: clamp(34px, 9.4vw, 46px); line-height: 1.08; }
-  .ouverture h1 .ligne { display: inline; white-space: normal; }
-  .chapeau { font-size: 17px; }
-  .ouverture-action > :is(.compris, .etat-envoi, .lien-action) { margin-left: 4px; }
   /* La barre devient une carte : segments empilés, bouton sur toute la largeur. */
   .composeur, .lanceur { grid-template-columns: minmax(0, 1fr); height: auto; gap: 4px; padding: 8px; border-radius: var(--r-grand); }
   .segment, .lanceur .segment { height: 62px; padding: 0 18px; border-radius: var(--r-card); }
   .separateur { display: none; }
   .orbe, .lanceur .orbe { width: 100%; height: 52px; border-radius: 12px; }
   .lanceur-etat { margin-left: 4px; }
-  .planche { height: clamp(500px, 130vw, 600px); }
-  .planche-info { top: 10px; left: 10px; width: calc(100% - 20px); }
-  .planche-legende .legende-resto, .planche-legende .legende-zones { display: none; }
-  .demo-fiche { left: 10px; right: 10px; bottom: 60px; width: auto; }
-  .agrandir { left: 10px; bottom: 10px; }
+  .ouverture { min-height: 0; margin-inline: -16px; padding: 36px 16px 560px; }
+  .accroche { margin-top: 20px; font-size: 16px; }
+  .ouverture-action { margin-top: 28px; }
+  .demo-fiche { left: 16px; right: 16px; bottom: 72px; width: auto; padding: 16px 18px; }
+  .fiche-bouton { justify-content: center; height: 44px; }
+  .agrandir { left: 16px; bottom: 16px; }
+  .vitrine { padding-top: 72px; }
+  .vitrine-figures { grid-template-columns: minmax(0, 1fr); gap: 56px; }
   .terrain { padding-top: 72px; }
   .terrain-grille { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .methode, .preuve, .projets { padding-top: 88px; }

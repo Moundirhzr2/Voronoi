@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { List } from "@phosphor-icons/react";
 import { allerAuProjet } from "./allerAuProjet.js";
 
-const LIENS = [["terrain", "Exemples"], ["methode", "Comment ça marche"], ["tarifs", "Tarifs"], ["contact", "Contact"]];
+const LIENS = [["voronoi", "Voronoï"], ["terrain", "Exemples"], ["methode", "Comment ça marche"], ["tarifs", "Tarifs"], ["contact", "Contact"]];
 // Les popovers natifs (menu du téléphone) : à défaut, le même menu s'ouvre avec l'attribut hidden.
 const POPOVER = typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
 
