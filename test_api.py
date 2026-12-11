@@ -170,6 +170,74 @@ def test_cellule_synthetique() -> None:
     assert not contient(polygone, [[300, 0]])[0]
 
 
+def test_voronoi_vitrine() -> None:
+    """La vitrine : cellules et clientèle, plus grand cercle de Delaunay qui respecte les critères, plus isolé."""
+    reponse = client.get("/api/villes/68224/voronoi")
+    assert reponse.status_code == 200
+    d = reponse.json()
+    ville = api.villes["68224"][0]
+    bornes = ville.bornes
+    assert len(d["sites"]) == len(d["cellules"]) == len(ville.concurrents)
+    sites = np.array([(bornes[0] + s["x"], bornes[3] - s["y"]) for s in d["sites"]])
+    # Deux cellules voisines (Delaunay) n'ont jamais la même couleur ; la clientèle couvre tous les habitants chargés.
+    assert all(d["sites"][i]["couleur"] != d["sites"][j]["couleur"] for i, s in enumerate(d["sites"]) for j in s["voisins"])
+    assert abs(sum(s["clientele"] for s in d["sites"]) - ville.population.sum()) < len(d["sites"])
+    loin = d["plus_loin"]
+    centre = np.array([bornes[0] + loin["x"], bornes[3] - loin["y"]])
+    distances = np.linalg.norm(sites - centre, axis=1)
+    # Le cercle est vide, ses trois sommets sont dessus, le centre respecte les critères.
+    assert distances.min() > loin["r"] - 1
+    assert np.allclose(distances[loin["sommets"]], loin["r"], atol=1)
+    assert ville.contient(centre)[0]
+    assert loin["habitants"] >= d["criteres"]["habitants"]
+    assert diagramme_habitants(ville, centre, d["criteres"]["rayon"]) == loin["habitants"]
+    # Tout cercle écarté est plus grand et sans assez d'habitants à pied.
+    assert all(e["r"] > loin["r"] and e["habitants"] < d["criteres"]["habitants"] for e in d["ecartes"])
+    # Le plus isolé : vérification par force brute sur les établissements de la commune.
+    isole = d["plus_isole"]
+    dans = ville.contient(sites)
+    paires = np.linalg.norm(sites[:, None] - sites[None], axis=2)
+    np.fill_diagonal(paires, np.inf)
+    proches = np.where(dans, paires.min(axis=1), -1)
+    assert isole["i"] == int(np.argmax(proches)) and abs(isole["distance"] - proches.max()) < 1
+    # Les filtres changent les établissements ; les paramètres hors bornes sont refusés en français.
+    cafes = client.get("/api/villes/68224/voronoi?type=cafe").json()
+    assert len(cafes["sites"]) == len(ville.filtrer("cafe")) and all(s["type"] == "cafe" for s in cafes["sites"])
+    assert client.get("/api/villes/68224/voronoi?habitants=-1").json()["erreur"] == api.MESSAGES["habitants"]
+    assert client.get("/api/villes/68224/voronoi?marche=50").json()["erreur"] == api.MESSAGES["marche"]
+
+
+def test_voronoi_projet() -> None:
+    """Carte de travail d'un projet : le diagramme suit les concurrents de /opportunites, et chaque adresse notée
+    reçoit ses voisins de Delaunay exacts (ceux qu'une triangulation VTK recalculée avec elle lui donne)."""
+    from geometrie import Carte, Restaurant
+    opp = client.get("/api/villes/68224/opportunites?activite=boulangerie").json()
+    d = client.get("/api/villes/68224/opportunites/voronoi?activite=boulangerie").json()
+    assert len(d["cellules"]["features"]) == len(d["voisins"]) == len(opp["concurrents"])
+    assert [f["properties"]["i"] for f in d["cellules"]["features"]] == list(range(len(opp["concurrents"])))
+    etat = api.obtenir_opportunite("68224", "boulangerie", None, None, "", "")
+    loin = d["plus_loin"]
+    centre = np.array(VERS_METRES.transform(loin["lon"], loin["lat"]))
+    distances = np.linalg.norm(etat["positions"] - centre, axis=1)
+    assert distances.min() > loin["r"] - 2 and np.allclose(distances[loin["sommets"]], loin["r"], atol=2)
+    assert etat["ville"].contient(centre)[0] and loin["habitants"] >= d["criteres"]["habitants"]
+    point = {"lat": 47.7486, "lon": 7.3301}
+    ev = client.post("/api/villes/68224/opportunites/evaluer", json={"activite": "boulangerie", "points": [point]}).json()["points"][0]
+    for site in [ev, *opp["sites"][:2]]:
+        carte = Carte([Restaurant(i, "", x, y) for i, (x, y) in enumerate(np.vstack((etat["positions"], [[site["x"], site["y"]]])))],
+                      bornes=etat["ville"].bornes)
+        assert site["voronoi_voisins"] == carte.voisins(len(etat["positions"]))
+        proches = np.hypot(etat["positions"][:, 0] - site["x"], etat["positions"][:, 1] - site["y"])
+        assert site["plus_proche_i"] == int(np.argmin(proches))
+    assert client.get("/api/villes/68224/opportunites/voronoi?activite=inconnue").status_code == 400
+
+
+def diagramme_habitants(ville: Ville, centre: np.ndarray, rayon: float) -> int:
+    """Habitants à moins de rayon mètres, recalculés indépendamment du module."""
+    distances = np.hypot(ville.population_x - centre[0], ville.population_y - centre[1])
+    return round(float(ville.population[distances <= rayon].sum()))
+
+
 def test_validation_et_erreurs() -> None:
     for nom, valeurs in {"n": ["0", "21", "1.5", "x"],
                          "rayon": ["99", "5001", "nan", "inf", "x"],

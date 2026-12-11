@@ -32,6 +32,7 @@ import projets
 from projets import Position, Projet
 import score
 import activites
+import diagramme
 import opportunite
 
 
@@ -41,6 +42,8 @@ app = FastAPI(debug=False)
 villes: dict[str, tuple[Ville, JSONResponse]] = {}
 recommandations: OrderedDict[tuple, JSONResponse] = OrderedDict()
 notes: OrderedDict[tuple, JSONResponse] = OrderedDict()
+diagrammes: OrderedDict[tuple, JSONResponse] = OrderedDict()
+cartes_projet: OrderedDict[tuple, tuple[int, JSONResponse]] = OrderedDict()
 distributions: OrderedDict[tuple, dict[str, np.ndarray]] = OrderedDict()
 verrou_villes = Lock()
 verrous_communes: dict[str, Lock] = {}
@@ -48,6 +51,7 @@ chargements: dict[str, dict] = {}
 verrou_chargements = Lock()
 verrou_recommandations = Lock()
 verrou_notes = Lock()
+verrou_diagrammes = Lock()
 verrou_distributions = Lock()
 ETAPES = (
     ("contour", "Contour de la commune"),
@@ -76,6 +80,8 @@ MESSAGES = {
     "lieu": "Préférence de lieu attendue : passage, quartier ou une chaîne vide.",
     "n": "Le nombre de sites doit être un entier entre 1 et 20.",
     "rayon": "Le rayon doit être compris entre 100 et 5000 mètres, ou valoir aucun.",
+    "habitants": "Le seuil d'habitants doit être un entier entre 0 et 20 000.",
+    "marche": "La distance à pied doit être un entier entre 100 et 2 000 mètres.",
     "ecart": "L'écart doit être compris entre 0 et 3000 mètres.",
     "rayon_concurrence": "La zone des concurrents doit être un entier entre 100 et 3000 mètres.",
     "methode": "Méthode attendue : grille ou cercles.",
@@ -304,13 +310,15 @@ def obtenir_ville(code: str) -> tuple[Ville, JSONResponse]:
 
 
 def cellule_site(ville: Ville, concurrents, position: tuple[float, float],
-                 rayon: float | None = None) -> np.ndarray:
+                 rayon: float | None = None, voisins: bool = False):
     """Intersection exacte des demi-plans, bornée au rectangle de chargement ou, avec un rayon,
     au disque (64 côtés) sur lequel le moteur d'opportunité compte les habitants captés.
 
     Les concurrents sont des objets à coordonnées x, y ou des positions (x, y) en mètres.
     Les calculs sont centrés sur le site pour éviter la soustraction de grands carrés.
     Un site confondu avec un concurrent ne capte rien, comme dans score.evaluer.
+    Avec voisins=True, renvoie aussi les indices des concurrents dont la médiatrice borde la cellule :
+    ses voisins de Voronoï, donc de Delaunay (chaque arête garde l'indice du demi-plan qui l'a tracée).
     """
     origine = np.asarray(position, dtype=float)
     if rayon is None:
@@ -319,28 +327,37 @@ def cellule_site(ville: Ville, concurrents, position: tuple[float, float],
     else:
         angles = np.linspace(0, 2 * np.pi, 64, endpoint=False)
         polygone = rayon * np.column_stack((np.cos(angles), np.sin(angles)))
+    # Étiquette de l'arête qui part de chaque sommet : -1 pour le bord, sinon le concurrent dont la médiatrice la porte.
+    etiquettes = np.full(len(polygone), -1)
     deltas = np.array([(c.x, c.y) if hasattr(c, "x") else c for c in concurrents],
                       dtype=float).reshape(-1, 2) - origine
     distances2 = np.einsum("ij,ij->i", deltas, deltas)
     if np.any(distances2 == 0):
-        return np.empty((0, 2))
+        return (np.empty((0, 2)), []) if voisins else np.empty((0, 2))
     for i in np.argsort(distances2):
         if distances2[i] > 4 * np.max(np.einsum("ij,ij->i", polygone, polygone)):
             break
         signes = polygone @ deltas[i] - distances2[i] / 2
         interieur = signes <= 0
-        suivants = []
+        suivants, marques = [], []
         for j in range(len(polygone)):
             a, b = polygone[j - 1], polygone[j]
             if interieur[j - 1] != interieur[j]:
                 t = signes[j - 1] / (signes[j - 1] - signes[j])
                 suivants.append(a + t * (b - a))
+                # Sortie du demi-plan : l'arête suivante longe la médiatrice de i ; entrée : elle reprend l'ancienne arête.
+                marques.append(int(i) if interieur[j - 1] else etiquettes[j - 1])
             if interieur[j]:
                 suivants.append(b)
+                marques.append(etiquettes[j])
         polygone = np.asarray(suivants).reshape(-1, 2)
+        etiquettes = np.asarray(marques, dtype=int)
         if not len(polygone):
             break
-    return polygone + origine
+    if not voisins:
+        return polygone + origine
+    longueurs = np.linalg.norm(np.roll(polygone, -1, axis=0) - polygone, axis=1) if len(polygone) else np.zeros(0)
+    return polygone + origine, sorted({int(e) for e, l in zip(etiquettes, longueurs) if e >= 0 and l > 1e-6})
 
 
 def ajouter_cellule(ville: Ville, concurrents: tuple[Concurrent, ...], site: dict) -> None:
@@ -353,11 +370,18 @@ def ajouter_cellule(ville: Ville, concurrents: tuple[Concurrent, ...], site: dic
 
 def ajouter_cellules_opportunite(etat: dict, sites: list[dict]) -> list[dict]:
     """La zone où le site serait l'établissement le plus proche de son activité (Voronoï),
-    limitée au disque de 2 × rayon où le moteur compte ces habitants : le dessin correspond au chiffre."""
+    limitée au disque de 2 × rayon où le moteur compte ces habitants : le dessin correspond au chiffre.
+    S'y ajoutent ses voisins de Delaunay (sur la cellule entière) et le concurrent dont il est aujourd'hui
+    dans la zone, en indices de la liste « concurrents » de /opportunites."""
+    positions = etat["positions"]
     for site in sites:
-        points = cellule_site(etat["ville"], etat["positions"], (site["x"], site["y"]), 2 * etat["profil"]["rayon"])
+        points = cellule_site(etat["ville"], positions, (site["x"], site["y"]), 2 * etat["profil"]["rayon"])
         anneau = anneau_wgs84(np.vstack((points, points[0]))) if len(points) else []
         site["cellule"] = {"type": "Polygon", "coordinates": [anneau] if anneau else []}
+        _, voisins = cellule_site(etat["ville"], positions, (site["x"], site["y"]), voisins=True)
+        distances = np.hypot(positions[:, 0] - site["x"], positions[:, 1] - site["y"]) if len(positions) else np.zeros(0)
+        site["voronoi_voisins"] = voisins
+        site["plus_proche_i"] = int(np.argmin(distances)) if len(distances) else None
     return sites
 
 
@@ -508,6 +532,25 @@ def noter_carreaux(code: str, amenities: list[str] | None = Query(None, alias="t
         return Response(notes[cle].body, media_type="application/json")
 
 
+@app.get("/api/villes/{code}/voronoi")
+def voronoi(code: str, amenities: list[str] | None = Query(None, alias="type"),
+            cuisine: list[str] | None = Query(None), habitants: int = Query(1000, ge=0, le=20000),
+            marche: int = Query(400, ge=100, le=2000)) -> Response:
+    """Diagramme de Voronoï, triangulation et cercles de Delaunay, point le plus loin et établissement le plus isolé,
+    pour les établissements filtrés. Critères du point : dans la commune, au moins « habitants » à moins de « marche »
+    mètres. 32 réponses gardées en mémoire."""
+    types, plats = normaliser_filtre(amenities), normaliser_filtre(cuisine)
+    cle = (code.upper(), types, plats, habitants, marche)
+    ville = obtenir_ville(code)[0]
+    with verrou_diagrammes:
+        if cle not in diagrammes:
+            diagrammes[cle] = JSONResponse(diagramme.diagramme(ville, ville.filtrer(types, plats), habitants, marche))
+            if len(diagrammes) > 32:
+                diagrammes.popitem(last=False)
+        diagrammes.move_to_end(cle)
+        return Response(diagrammes[cle].body, media_type="application/json")
+
+
 @app.post("/api/villes/{code}/evaluer")
 def evaluer(code: str, demande: Evaluation) -> dict:
     """Situer chaque adresse parmi les références décalées de la commune."""
@@ -625,6 +668,25 @@ def opportunites(code: str, activite: str, cuisine: list[str] | None = Query(Non
     resultat = opportunite.recommander(etat, n)
     ajouter_cellules_opportunite(etat, resultat["sites"])
     return resultat
+
+
+@app.get("/api/villes/{code}/opportunites/voronoi")
+def voronoi_opportunites(code: str, activite: str, cuisine: list[str] | None = Query(None),
+                         clientele: list[str] | None = Query(None), gamme: str = "", lieu: str = "",
+                         habitants: int = Query(1000, ge=0, le=20000), marche: int = Query(400, ge=100, le=2000)) -> Response:
+    """Le diagramme de Voronoï des concurrents du projet (mêmes concurrents, même ordre que /opportunites), en
+    GeoJSON : cellules, Delaunay, point le plus loin qui respecte les critères, concurrent le plus isolé."""
+    etat = obtenir_opportunite(code, activite, cuisine, clientele, gamme, lieu)
+    # Les mêmes concurrents donnent le même diagramme : la clé ne garde que ce qui les choisit.
+    cle = (code.upper(), activite, tuple(sorted(cuisine or [])), habitants, marche)
+    with verrou_diagrammes:
+        if cle not in cartes_projet or cartes_projet[cle][0] != len(etat["concurrents"]):
+            cartes_projet[cle] = (len(etat["concurrents"]),
+                                  JSONResponse(diagramme.carte_projet(etat["ville"], etat["concurrents"], habitants, marche)))
+            if len(cartes_projet) > 32:
+                cartes_projet.popitem(last=False)
+        cartes_projet.move_to_end(cle)
+        return Response(cartes_projet[cle][1].body, media_type="application/json")
 
 
 @app.get("/api/villes/{code}/opportunites/carreaux")
