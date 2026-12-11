@@ -16,6 +16,9 @@ export const RAMPE_NOTES = ["interpolate", ["linear"], ["get", "note"], 0, "rgba
 export const RAMPE = ["#e8eef4", "#c6d6e6", "#93b2cf", "#5d86ad", "#2f5b86"];
 // Teintes séparées en clarté autant qu'en couleur, pour rester lisibles aux daltoniens.
 export const COULEURS_LIEUX = { restaurant: "#222222", fast_food: "#b2453a", cafe: "#c9a46a", epicerie: "#5f8f4e", local: "#1d6b78" };
+// Diagramme de Voronoï : six teintes douces, la même palette que la vitrine de l'accueil. Le moteur colore les zones
+// (DSATUR) pour que deux voisines n'aient jamais la même.
+export const TEINTES_VORONOI = ["#ecd9a9", "#c2d8a6", "#bcc3ea", "#eab9c4", "#d8c3e6", "#acd5de"];
 export const STYLE_FOND = "https://tiles.openfreemap.org/styles/positron";
 
 // MapLibre place un repère avec « transform » ; la propriété « scale » de la pastille multiplierait aussi
@@ -60,17 +63,34 @@ export function source(carte, id, donnees) {
 export function ajouterCouchesDonnees(carte) {
   recolorerFond(carte);
   const premiereEtiquette = carte.getStyle().layers.find((c) => c.type === "symbol")?.id;
-  for (const id of ["carreaux", "notes", "commune", "cellule", "capture", "zone", "concurrents", "comptes", "reseau", "epiceries", "locaux", "voisins", "lieu"]) source(carte, id, vide);
+  for (const id of ["carreaux", "notes", "commune", "cellule", "capture", "zone", "concurrents", "comptes", "reseau", "epiceries", "locaux", "voisins", "lieu",
+    "voronoi-zones", "delaunay", "zone-actuelle", "liens-delaunay", "loin", "loin-centre"]) source(carte, id, vide);
   carte.addLayer({ id: "carreaux", type: "fill", source: "carreaux", paint: {
     "fill-color": ["interpolate", ["linear"], ["get", "habitants"], 0, RAMPE[0], 150, RAMPE[1], 350, RAMPE[2], 650, RAMPE[3], 1000, RAMPE[4]],
     "fill-opacity": 0.55 } }, premiereEtiquette);
   // Carte des notes : les carreaux faibles restent transparents, les bons prennent la couleur de l'accent.
   carte.addLayer({ id: "notes", type: "fill", source: "notes", layout: { visibility: "none" }, paint: {
     "fill-color": RAMPE_NOTES, "fill-opacity": 0.7 } }, premiereEtiquette);
+  // Voronoï des concurrents : une zone par concurrent, en teintes douces, traits fins ; sous la zone de l'adresse testée.
+  carte.addLayer({ id: "voronoi-zones", type: "fill", source: "voronoi-zones", layout: { visibility: "none" }, paint: {
+    "fill-color": ["match", ["%", ["get", "couleur"], 6], 0, TEINTES_VORONOI[0], 1, TEINTES_VORONOI[1], 2, TEINTES_VORONOI[2],
+      3, TEINTES_VORONOI[3], 4, TEINTES_VORONOI[4], TEINTES_VORONOI[5]],
+    "fill-opacity": 0.42 } }, premiereEtiquette);
+  carte.addLayer({ id: "voronoi-bords", type: "line", source: "voronoi-zones", layout: { visibility: "none" }, paint: {
+    "line-color": "#1a1a1a", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.6, 15, 1.1], "line-opacity": 0.45 } }, premiereEtiquette);
+  // Le plus grand cercle de Delaunay vide qui respecte les critères : le point le plus loin de tout concurrent.
+  carte.addLayer({ id: "loin", type: "fill", source: "loin", layout: { visibility: "none" }, paint: { "fill-color": ACCENT, "fill-opacity": 0.07 } }, premiereEtiquette);
   carte.addLayer({ id: "cellule", type: "fill", source: "cellule", paint: { "fill-color": ACCENT, "fill-opacity": 0.18 } }, premiereEtiquette);
+  // La zone du concurrent qui sert aujourd'hui l'adresse testée : un trait d'encre épais.
+  carte.addLayer({ id: "zone-actuelle", type: "line", source: "zone-actuelle", paint: { "line-color": "#1a1a1a", "line-width": 2.6, "line-opacity": 0.85 } }, premiereEtiquette);
   carte.addLayer({ id: "cellule-bord", type: "line", source: "cellule", paint: { "line-color": ACCENT, "line-width": 1.6, "line-dasharray": [2, 1.5] } });
   carte.addLayer({ id: "capture", type: "line", source: "capture", paint: { "line-color": ACCENT, "line-width": 1, "line-opacity": 0.55 } });
   carte.addLayer({ id: "commune", type: "line", source: "commune", paint: { "line-color": "#222222", "line-width": 1.4, "line-opacity": 0.7 } });
+  // Triangulation de Delaunay (le dual : les concurrents voisins reliés), puis les liens de l'adresse testée à ses voisins.
+  carte.addLayer({ id: "delaunay", type: "line", source: "delaunay", layout: { visibility: "none" }, paint: {
+    "line-color": "#b81c42", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.6, 15, 1.2], "line-opacity": 0.55 } });
+  carte.addLayer({ id: "liens-delaunay", type: "line", source: "liens-delaunay", paint: { "line-color": ACCENT, "line-width": 2, "line-dasharray": [1.4, 1.1] } });
+  carte.addLayer({ id: "loin-bord", type: "line", source: "loin", layout: { visibility: "none" }, paint: { "line-color": ACCENT, "line-width": 2.2 } });
   // Une couleur par genre de lieu ; un concurrent hors filtre reste visible mais pâli.
   carte.addLayer({ id: "epiceries", type: "circle", source: "epiceries", paint: {
     "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 15, 5],
@@ -110,4 +130,7 @@ export function ajouterCouchesDonnees(carte) {
   carte.addLayer({ id: "lieu", type: "circle", source: "lieu", paint: {
     "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 8, 15, 13], "circle-color": "rgba(0, 0, 0, 0)",
     "circle-stroke-color": "#1a1a1a", "circle-stroke-width": 3 } });
+  // Le centre du plus grand cercle vide : un point griotte cerclé de blanc, au-dessus de tout ; un clic le note.
+  carte.addLayer({ id: "loin-centre", type: "circle", source: "loin-centre", layout: { visibility: "none" }, paint: {
+    "circle-radius": 7, "circle-color": ACCENT, "circle-stroke-color": "#ffffff", "circle-stroke-width": 2.5 } });
 }

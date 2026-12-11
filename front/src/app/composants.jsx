@@ -1,13 +1,13 @@
 import { useEffect } from "react";
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
-import { ArrowsOut, ArrowsOutSimple, BookmarkSimple, CaretDown, CaretUp, CheckCircle, Circle, CircleNotch, Crosshair, CursorClick, DownloadSimple, Eraser, ForkKnife, HouseLine, Link, MagnifyingGlass, MapPinPlus, MinusCircle, PersonSimpleWalk, SidebarSimple, SquaresFour, Stack, Storefront, Target, Trash, Warning, WarningCircle, X } from "@phosphor-icons/react";
+import { ArrowsOut, ArrowsOutSimple, BookmarkSimple, CaretDown, CaretUp, CheckCircle, Circle, CircleNotch, Crosshair, CursorClick, DownloadSimple, Eraser, ForkKnife, HouseLine, Link, MagnifyingGlass, MapPinPlus, MinusCircle, PersonSimpleWalk, Polygon, SidebarSimple, SquaresFour, Stack, Storefront, Target, Trash, Warning, WarningCircle, X } from "@phosphor-icons/react";
 import { metres, nombre, sur10, verdict } from "../lib/format.js";
 import { SORTIE } from "../lib/mouvement.js";
 import { ressort } from "./mouvement.js";
 import { baseProjet, criteres, critereConcurrence, histoireLocal, libelleLocal, lienAnnonces, modeProjet, MOTS, pourcent, zoneConcurrence } from "./logique.js";
 import { lieuDe, typeResto } from "./selecteurs.js";
 
-const ICONES = { ArrowsOut, ArrowsOutSimple, BookmarkSimple, CaretDown, CaretUp, CheckCircle, Circle, CircleNotch, Crosshair, CursorClick, DownloadSimple, Eraser, ForkKnife, HouseLine, Link, MagnifyingGlass, MapPinPlus, MinusCircle, PersonSimpleWalk, SidebarSimple, SquaresFour, Stack, Storefront, Target, Trash, Warning, WarningCircle, X };
+const ICONES = { ArrowsOut, ArrowsOutSimple, BookmarkSimple, CaretDown, CaretUp, CheckCircle, Circle, CircleNotch, Crosshair, CursorClick, DownloadSimple, Eraser, ForkKnife, HouseLine, Link, MagnifyingGlass, MapPinPlus, MinusCircle, PersonSimpleWalk, Polygon, SidebarSimple, SquaresFour, Stack, Storefront, Target, Trash, Warning, WarningCircle, X };
 export function Icone({ nom, ...props }) { const I = ICONES[nom] || Circle; return <I aria-hidden="true" {...props} />; }
 export { ressort, vif } from "./mouvement.js";
 export function Entree({ as = "div", i = 0, children, ...props }) {
@@ -59,6 +59,16 @@ export function DetailsEvaluation({ ev, travail }) {
     })}</ul></>}
   </details>;
 }
+/* Voronoï pour l'adresse notée d'un projet, en deux lignes : le concurrent qui la sert aujourd'hui (sa zone est
+   cerclée d'encre sur la carte), puis la zone qu'elle prendrait et ses voisins de Delaunay (reliés en griotte). */
+export function VoronoiAdresse({ ev, travail }) {
+  const o = travail.etat.opportunites, actuel = o?.concurrents?.[ev.plus_proche_i];
+  const nom = actuel && (actuel.nom && actuel.nom !== "Sans nom" ? actuel.nom : `${o.profil?.libelle || "Concurrent"} sans nom`);
+  return <div className="eval-voronoi"><Icone nom="Polygon" /><p>
+    {actuel && <span>Aujourd'hui dans la zone de <b translate="no">{nom}</b>{ev.plus_proche != null && ` (${metres(ev.plus_proche)})`}</span>}
+    <span>Votre zone : <b>{nombre.format(Math.round(ev.voronoi ?? 0))} habitants</b> · {ev.voronoi_voisins.length} voisin{ev.voronoi_voisins.length > 1 ? "s" : ""} de Delaunay</span>
+  </p></div>;
+}
 export function Resultat({ travail, ev, voisins, reference, concurrents, couleur }) {
   const s = travail.etat, f = s.focus, reduit = useReducedMotion();
   if (!f && !ev) return null;
@@ -69,7 +79,7 @@ export function Resultat({ travail, ev, voisins, reference, concurrents, couleur
       <Zone travail={travail} /><ol className="voisins" data-focus-liste>{voisins.slice(0, 6).map((x, i) => <Entree as="li" key={`${x.genre}-${x.c.lat}-${x.c.lon}-${i}`} i={i}><button type="button" className="voisin" data-i={i} onClick={() => { travail.maj({ focus: lieuDe(x.c, x.genre, s.opportunites?.profil), selection: null }); travail.carte.current?.centrer(x.c.lat, x.c.lon); }}><span className="voisin-point" style={{ background: x.genre === "epicerie" ? couleur.epicerie : couleur[x.c.amenity] || couleur.restaurant }} /><span className="voisin-nom">{x.c.nom || "Sans nom"}<small>{x.genre === "epicerie" ? "Épicerie" : x.genre === "rival" ? s.opportunites?.profil?.libelle || "Concurrent" : typeResto(x.c)}</small></span><span className="voisin-distance">{metres(x.d)}</span></button></Entree>)}{voisins.length > 6 && <li className="voisins-plus">et {nombre.format(voisins.length - 6)} autres, entourés sur la carte</li>}</ol>
       <div className="eval-actions"><button type="button" className="bouton" data-action="noter" onClick={() => { if (f.genre === "local") travail.inspecterLocal(f.donnee); else travail.inspecter(f.lat, f.lon); }}><Icone nom="Target" />{f.genre === "local" ? "Noter ce local" : "Noter cet emplacement"}</button><button type="button" className="bouton-lien" data-action="tout" onClick={travail.fermerResultat}><Icone nom="ArrowsOutSimple" />Tout réafficher</button></div>
     </> : ev.erreur ? <p className="eval-erreur" role="alert">{ev.erreur}</p> : ev.percentile == null ? <p className="eval-chargement">Calcul en cours…</p> : <>
-      <p className="eval-titre">{ev.libelle || "Recherche de l'adresse…"}</p>{ev.info && <LocalInfo info={ev.info} />}<Note ev={ev} travail={travail} /><Points ev={ev} travail={travail} reference={reference} concurrents={concurrents} avecZone />
+      <p className="eval-titre">{ev.libelle || "Recherche de l'adresse…"}</p>{ev.info && <LocalInfo info={ev.info} />}<Note ev={ev} travail={travail} />{ev.voronoi_voisins && <VoronoiAdresse ev={ev} travail={travail} />}<Points ev={ev} travail={travail} reference={reference} concurrents={concurrents} avecZone />
       {!ev.dans_commune && <p className="aide">En dehors de la commune : comparé quand même à {s.ville.nom}.</p>}
       <div className="eval-actions"><button type="button" className="bouton" data-action="garder" onClick={travail.garderApercu}><Icone nom="BookmarkSimple" />Garder cette adresse</button><a className="bouton-discret" data-action="annonces" target="_blank" rel="noopener" href={lienAnnonces(ev, s.ville.nom)}><Icone nom="MagnifyingGlass" />Chercher des locaux à louer ici</a>{!modeProjet(s.projet) && <button type="button" className="bouton-lien" data-action="reseau" onClick={() => travail.ajouterAuReseau(ev)}>C'est déjà un de mes restaurants</button>}</div>
     </>}

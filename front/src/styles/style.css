@@ -373,7 +373,7 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .legende-corps { padding: 6px 8px 8px; }
 .legende-fond { display: grid; gap: 8px; min-width: 0; margin: 0 0 12px; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--line); }
 .legende-fond legend { float: left; width: 100%; margin: 0 0 6px; padding: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
-.segment-fond { clear: both; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: var(--r-pilule); background: var(--surface-strong); }
+.segment-fond { clear: both; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 2px; padding: 3px; border-radius: var(--r-pilule); background: var(--surface-strong); }
 .segment-fond label { position: relative; }
 .segment-fond input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .segment-fond span { display: block; padding: 6px 0; border-radius: var(--r-pilule); text-align: center; font-size: 13px; font-weight: 500; color: var(--ink-2); transition: background-color .2s var(--ease), color .2s var(--ease), box-shadow .2s var(--ease); }
@@ -410,6 +410,18 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .sym-suggestion { display: grid; place-items: center; width: 16px; height: 16px; background: var(--accent); color: #fff; font: 700 9px/1 var(--sans); }
 .sym-concurrence { width: 14px; height: 14px; background: transparent; border: 1.5px dashed var(--ink); box-shadow: inset 0 0 0 2.5px var(--paper), inset 0 0 0 4.5px var(--accent); }
 .sym-cellule { width: 14px; height: 14px; border-radius: 3px; background: rgb(212 35 79 / .16); border: 1.5px dashed var(--accent); box-shadow: none; }
+/* Voronoï : les six teintes des zones, la triangulation, le plus grand cercle vide, les liens de l'adresse, la zone actuelle. */
+.legende-teintes { display: grid; grid-template-columns: repeat(6, 1fr); height: 8px; overflow: hidden; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .06); }
+#legende-voronoi .legende-bornes { justify-content: flex-start; }
+.sym-delaunay { width: 14px; height: 2px; border-radius: 1px; background: #b81c42; box-shadow: none; }
+.sym-loin { width: 12px; height: 12px; background: rgb(212 35 79 / .1); border: 2px solid var(--accent); box-shadow: none; }
+.sym-lien { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--accent); box-shadow: none; }
+.sym-actuelle { width: 14px; height: 14px; border-radius: 3px; background: transparent; border: 2.5px solid var(--ink); box-shadow: none; }
+/* Dans la bulle d'une adresse notée : deux lignes Voronoï sur fond griotte pâle. */
+.eval-voronoi { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; padding: 10px 12px; border-radius: 10px; background: var(--accent-teinte); }
+.eval-voronoi svg { margin-top: 1px; font-size: 18px; color: var(--accent-fonce); }
+.eval-voronoi p { display: grid; gap: 2px; margin: 0; font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.eval-voronoi b { font-weight: 600; color: var(--ink); }
 
 /* Repères : pilules blanches à texte encre, comme les prix sur une carte de location. Le très bon (9 et plus) en griotte,
    le repère choisi en encre. L'enveloppe porte la position (transform), la pilule s'agrandit par « scale ». */
@@ -556,13 +568,13 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
 /* ---------- Verre : tout ce qui flotte sur une carte (accueil et carte de travail) ----------
    Blanc translucide, flouté et saturé, bordé d'un reflet clair : la carte se devine dessous, le texte reste net.
    Les bulles de résultat (texte long) restent opaques. Sans transparence demandée par le système : blanc plein. */
-:is(.recherche input, .legende, .marque-pastille, .bascule-panneau, .comparateur, .bascule-notes, .chargement, .planche-info, .demo-fiche, .agrandir) {
+:is(.recherche input, .legende, .marque-pastille, .bascule-panneau, .comparateur, .bascule-notes, .chargement, .demo-fiche, .agrandir) {
   background: rgb(255 255 255 / .8); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px);
   border: 1px solid rgb(255 255 255 / .7); box-shadow: var(--ombre), 0 14px 32px -18px rgb(0 0 0 / .28);
 }
 .astuce { background: rgb(34 34 34 / .78); -webkit-backdrop-filter: saturate(160%) blur(14px); backdrop-filter: saturate(160%) blur(14px); }
 @media (prefers-reduced-transparency: reduce) {
-  :is(.recherche input, .legende, .marque-pastille, .bascule-panneau, .comparateur, .bascule-notes, .chargement, .planche-info, .demo-fiche, .agrandir) {
+  :is(.recherche input, .legende, .marque-pastille, .bascule-panneau, .comparateur, .bascule-notes, .chargement, .demo-fiche, .agrandir) {
     background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .astuce { background: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

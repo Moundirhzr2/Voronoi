@@ -5,7 +5,7 @@ import { BookmarkSimple } from "@phosphor-icons/react";
 import { ajouterCouchesDonnees, COULEURS_LIEUX, reperer, source, STYLE_FOND } from "../lib/carte.js";
 import { cercle, concurrentsGeojson, vide } from "../lib/donnees.js";
 import { eclore, calme } from "../lib/mouvement.js";
-import { LIBELLES_TYPES, nomCuisine, nombre, sur10, verdict } from "../lib/format.js";
+import { LIBELLES_TYPES, metres, nomCuisine, nombre, sur10, verdict } from "../lib/format.js";
 import { distanceM, modeProjet, zoneConcurrence } from "./logique.js";
 import { comparables, evaluationSelection, lieuDe, voisinsDe } from "./selecteurs.js";
 
@@ -85,9 +85,14 @@ export default function useCarte(travail, conteneur) {
       // Les tests de bout en bout pilotent la vraie carte, une fois ses couches disponibles.
       window.carte = carte;
       actuel.current.maj({ cartePrete: true }); actuel.current.chargerNotes();
-      for (const couche of ["concurrents", "epiceries", "locaux", "voisins", "lieu"]) {
+      for (const couche of ["concurrents", "epiceries", "locaux", "voisins", "lieu", "loin-centre"]) {
         carte.on("mouseenter", couche, (e) => {
           carte.getCanvas().style.cursor = "pointer";
+          if (couche === "loin-centre") {
+            const loin = actuel.current.courant.current.voronoi?.plus_loin;
+            if (loin) { setSurvol({ nom: "Le point le plus loin", type: `${metres(loin.r)} du concurrent le plus proche · cliquez pour le noter` }); info.setLngLat([loin.lon, loin.lat]).addTo(carte); }
+            return;
+          }
           if (!["concurrents", "epiceries"].includes(couche)) return;
           const p = e.features[0].properties;
           let cuisines = []; try { cuisines = JSON.parse(p.cuisines || "[]"); } catch { /* Une propriété ancienne peut manquer. */ }
@@ -99,6 +104,12 @@ export default function useCarte(travail, conteneur) {
       carte.on("click", (e) => {
         const t = actuel.current, s = t.courant.current;
         if (!s.ville) return;
+        // Un clic sur le point le plus loin le note exactement, pas à quelques mètres près.
+        const loin = s.voronoi?.plus_loin;
+        if (loin && carte.getLayoutProperty("loin-centre", "visibility") !== "none") {
+          const q = carte.project([loin.lon, loin.lat]);
+          if (Math.hypot(q.x - e.point.x, q.y - e.point.y) < 14) { if (s.focus) t.fermerResultat(); t.inspecter(loin.lat, loin.lon); return; }
+        }
         const lieu = lieuSous(e.point);
         if (lieu) { if (s.focus?.donnee === lieu.donnee) t.fermerResultat(); else t.maj({ focus: lieu, selection: null, astuce: false }); }
         else if (s.focus) t.fermerResultat();
@@ -129,11 +140,23 @@ export default function useCarte(travail, conteneur) {
       : concurrentsGeojson(s.ville?.concurrents || [], s.types, p.cuisine));
     source(carte, "reseau", points(p.reseau, (r) => ({ nom: r.nom })));
   }, [s.cartePrete, s.ville, s.types, p?.cuisine, p?.activite, p?.reseau, s.opportunites]);
+  // Le diagramme de Voronoï des concurrents du projet : zones, triangulation, plus grand cercle vide et son centre.
+  useEffect(() => {
+    if (!s.cartePrete || !objets.current?.carte.getLayer("voronoi-zones")) return;
+    const carte = objets.current.carte, v = modeProjet(p) ? s.voronoi : null, loin = v?.plus_loin;
+    source(carte, "voronoi-zones", v?.cellules || vide);
+    source(carte, "delaunay", v ? { type: "Feature", geometry: v.delaunay, properties: {} } : vide);
+    source(carte, "loin", loin ? cercle(loin.lat, loin.lon, loin.r) : vide);
+    source(carte, "loin-centre", loin ? { type: "Feature", geometry: { type: "Point", coordinates: [loin.lon, loin.lat] }, properties: {} } : vide);
+  }, [s.cartePrete, s.voronoi, p?.activite]);
   useEffect(() => {
     if (!s.cartePrete || !objets.current?.carte.getLayer("commune")) return;
-    const carte = objets.current.carte;
+    const carte = objets.current.carte, projet = modeProjet(p), voir = (oui) => (oui ? "visible" : "none");
     carte.setLayoutProperty("carreaux", "visibility", s.fond === "habitants" ? "visible" : "none");
     carte.setLayoutProperty("notes", "visibility", s.fond === "notes" ? "visible" : "none"); source(carte, "notes", s.notes || vide);
+    for (const id of ["voronoi-zones", "voronoi-bords"]) carte.setLayoutProperty(id, "visibility", voir(projet && s.fond === "voronoi"));
+    carte.setLayoutProperty("delaunay", "visibility", voir(projet && s.coches.has("delaunay")));
+    for (const id of ["loin", "loin-bord", "loin-centre"]) carte.setLayoutProperty(id, "visibility", voir(projet && s.coches.has("loin")));
     const coches = s.coches;
     if (modeProjet(p)) carte.setFilter("concurrents", coches.has("rivaux") ? null : ["==", ["get", "i"], -1]);
     else {
@@ -148,6 +171,11 @@ export default function useCarte(travail, conteneur) {
     const o = objets.current, carte = o.carte, ev = evaluationSelection(s), rayon = zoneConcurrence(p, s.opportunites);
     o.attenuer(Boolean(s.focus));
     source(carte, "capture", vide);
+    // Adresse notée d'un projet : ses liens de Delaunay vers ses concurrents voisins, et la zone du concurrent qui la sert aujourd'hui.
+    const rivaux = s.opportunites?.concurrents || [], vor = !s.focus && modeProjet(p) && ev?.percentile != null && ev.voronoi_voisins;
+    source(carte, "liens-delaunay", vor ? { type: "FeatureCollection", features: ev.voronoi_voisins.filter((j) => rivaux[j]).map((j) => (
+      { type: "Feature", geometry: { type: "LineString", coordinates: [[ev.lon, ev.lat], [rivaux[j].lon, rivaux[j].lat]] }, properties: {} })) } : vide);
+    source(carte, "zone-actuelle", vor && s.voronoi?.cellules.features[ev.plus_proche_i] || vide);
     if (s.focus) {
       const f = s.focus, voisins = voisinsDe(f, s);
       source(carte, "cellule", vide); source(carte, "comptes", vide); source(carte, "zone", cercle(f.lat, f.lon, rayon));
@@ -160,7 +188,7 @@ export default function useCarte(travail, conteneur) {
       source(carte, "zone", pret ? cercle(ev.lat, ev.lon, rayon) : vide);
       source(carte, "comptes", pret ? points(comparables(s).filter((c) => distanceM(ev.lat, ev.lon, c.lat, c.lon) <= rayon), () => ({})) : vide);
     }
-  }, [s.cartePrete, s.selection, s.essais, s.evaluations, s.suggestions, s.focus, s.types, s.ville, p?.activite, p?.cuisine, p?.rayon_concurrence, s.opportunites]);
+  }, [s.cartePrete, s.selection, s.essais, s.evaluations, s.suggestions, s.focus, s.types, s.ville, p?.activite, p?.cuisine, p?.rayon_concurrence, s.opportunites, s.voronoi]);
   const [icones, setIcones] = useState([]);
   useEffect(() => {
     if (!p) return;

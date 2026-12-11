@@ -4,13 +4,15 @@ import { accord, identifiant } from "../lib/format.js";
 import { correspond } from "../lib/donnees.js";
 import { actualiserEssais, cleNotes, duree, evaluerPoints, exporterCsv, histoireLocal, libelleLocal, modeProjet, nomCsv, normaliserOpportunite, parametresNotes, parametresSuggestions, pointFragment, requeteProjet, zoneConcurrence } from "./logique.js";
 
+// Le fond choisi est retenu par navigateur. Nouvelle clé quand Voronoï est devenu le fond des projets : chacun le voit d'abord.
+const CLE_FOND = "terroir.fond.voronoi";
 function initial() {
   let fond = "aucun", fondRetenu = false;
-  try { fondRetenu = Boolean(localStorage.getItem("terroir.fond")); fond = localStorage.getItem("terroir.fond") || "aucun"; } catch { /* Le lien fonctionne aussi en navigation privée. */ }
-  return { projet: null, ville: null, types: new Set(), evaluations: new Map(), suggestions: null, opportunites: null,
+  try { fondRetenu = Boolean(localStorage.getItem(CLE_FOND)); fond = localStorage.getItem(CLE_FOND) || "aucun"; } catch { /* Le lien fonctionne aussi en navigation privée. */ }
+  return { projet: null, ville: null, types: new Set(), evaluations: new Map(), suggestions: null, opportunites: null, voronoi: null,
     locaux: null, essais: [], selection: null, focus: null, version: 0, onglet: "adresses", plein: new URLSearchParams(location.search).get("vue") === "carte",
-    fond: ["aucun", "notes", "habitants"].includes(fond) ? fond : "aucun", fondRetenu, notes: null, notesEnCours: false,
-    coches: new Set(["rivaux", "restaurant", "fast_food", "cafe", "epicerie", "locaux"]), legende: true, comparateur: false,
+    fond: ["aucun", "notes", "habitants", "voronoi"].includes(fond) ? fond : "aucun", fondRetenu, notes: null, notesEnCours: false,
+    coches: new Set(["rivaux", "restaurant", "fast_food", "cafe", "epicerie", "locaux", "loin"]), legende: true, comparateur: false,
     chargement: null, etapes: [], ecoule: "", annonce: "", villeErreur: "", ouvertureErreur: null, erreurs: {}, sauvegarde: "", toast: null,
     editeur: false, texte: "", compris: null, analyseErreur: "", analyseEnCours: false, catalogue: null, recherche: "", nomSaisi: "", astuce: true, cartePrete: false };
 }
@@ -122,7 +124,16 @@ export default function useTravail() {
       const r = await lireJson(`/api/villes/${p.ville}/${projet ? "opportunites" : "recommandations"}?${projet ? `${requeteProjet(p)}&n=${p.n || 5}` : parametresSuggestions(p, s.types)}`);
       if (numero !== numeros.current.suggestions || version !== courant.current.version) return;
       maj({ suggestions: projet ? { sites: r.sites.map(normaliserOpportunite) } : r, ...(projet ? { opportunites: r } : {}) });
+      if (projet) chargerVoronoi(numero, version);
     } catch (e) { if (numero === numeros.current.suggestions && version === courant.current.version) { maj({ suggestions: { sites: [] } }); erreurListe("suggestions", e.message); } }
+  }
+  // Le diagramme de Voronoï des concurrents du projet (mêmes concurrents, même ordre que /opportunites).
+  async function chargerVoronoi(numero, version) {
+    const p = courant.current.projet;
+    try {
+      const r = await lireJson(`/api/villes/${p.ville}/opportunites/voronoi?${requeteProjet(p)}`);
+      if (numero === numeros.current.suggestions && version === courant.current.version) maj({ voronoi: r });
+    } catch (e) { if (numero === numeros.current.suggestions) toast(`Le diagramme de Voronoï n'a pas pu être calculé : ${e.message}`); }
   }
   async function chargerNotes() {
     const s = courant.current;
@@ -142,7 +153,7 @@ export default function useTravail() {
   }
   function changerFond(fond) {
     numeros.current.notes++;
-    try { localStorage.setItem("terroir.fond", fond); } catch { /* Préférence non retenue, sans conséquence. */ }
+    try { localStorage.setItem(CLE_FOND, fond); } catch { /* Préférence non retenue, sans conséquence. */ }
     maj({ fond, notesEnCours: false }); chargerNotes();
   }
   function reanalyser(immediat = false) {
@@ -291,7 +302,7 @@ export default function useTravail() {
     const automatique = p.nom === `Recherche ${ville}` || (p.activite && p.nom === `${libelleActivite(p.activite)} à ${ville}`);
     const patch = { description: texte.slice(0, 500), activite: r.activite, cuisine: (r.cuisine || []).join(",").slice(0, 60), clientele: (r.clientele || []).slice(0, 5), gamme: r.gamme || "", lieu: r.lieu || "" };
     if (automatique && ville) { patch.nom = `${r.libelle || libelleActivite(r.activite)} à ${ville}`; maj({ nomSaisi: patch.nom }); }
-    cache.current.clear(); maj({ opportunites: null }); modifierProjet(patch); ouvrirEditeur(false); basculerPanneau(true); montrerOnglet("suggestions"); reanalyser(true);
+    cache.current.clear(); maj({ opportunites: null, voronoi: null }); modifierProjet(patch); ouvrirEditeur(false); basculerPanneau(true); montrerOnglet("suggestions"); reanalyser(true);
   }
   async function validerDescription() {
     const s = courant.current, texte = s.texte.trim();
@@ -352,7 +363,7 @@ export default function useTravail() {
       const p = await lireJson(`/api/projets/${encodeURIComponent(id)}`);
       if (!vivant.current) return;
       retenirProjet(p.id);
-      maj({ projet: { ...p, concept: p.concept || "passage" }, nomSaisi: p.nom, types: new Set(p.types), sauvegarde: "Enregistré", ...(modeProjet(p) ? { onglet: "suggestions", ...(!courant.current.fondRetenu ? { fond: "notes" } : {}) } : {}) });
+      maj({ projet: { ...p, concept: p.concept || "passage" }, nomSaisi: p.nom, types: new Set(p.types), sauvegarde: "Enregistré", ...(modeProjet(p) ? { onglet: "suggestions", ...(!courant.current.fondRetenu ? { fond: "voronoi" } : {}) } : {}) });
     } catch (erreur) {
       if (erreur.statut === 404) retenirProjet(id, false);
       const titre = erreur.statut === 404 ? "Cette recherche n'existe plus" : "La recherche n'a pas pu être ouverte", texte = erreur.statut === 404 ? "Le lien est ancien ou la recherche a été supprimée. Vous pouvez en commencer une autre depuis l'accueil." : erreur.message;
