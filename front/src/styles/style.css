@@ -430,7 +430,7 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .sym-loin { width: 12px; height: 12px; background: rgb(212 35 79 / .1); border: 2px solid var(--accent); box-shadow: none; }
 .sym-lien { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--accent); box-shadow: none; }
 .sym-actuelle { width: 14px; height: 14px; border-radius: 3px; background: transparent; border: 2.5px solid var(--ink); box-shadow: none; }
-/* Dans la bulle d'une adresse notée : une ligne Voronoï (habitants de sa zone, voisins de Delaunay). */
+/* Dans le résultat d'une adresse notée : une ligne Voronoï (habitants de sa zone, voisins de Delaunay). */
 .eval-voronoi { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; line-height: 1.35; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .eval-voronoi svg { flex: none; font-size: 18px; color: var(--accent); }
 .eval-voronoi b { font-weight: 600; color: var(--ink); }
@@ -459,17 +459,14 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
 /* Point en cours de calcul : un petit rond d'encre cerclé de blanc, avant de recevoir sa note. */
 .pastille-essai:not([data-niveau]) { width: 16px; min-width: 0; height: 16px; padding: 0; background: var(--ink); box-shadow: 0 0 0 3px var(--paper), 0 2px 5px rgb(0 0 0 / .3); }
 
-/* Bulles MapLibre : la petite (survol) et la grande (résultat d'un point). */
+/* Bulle MapLibre du survol (nom d'un lieu). */
 .maplibregl-popup-content { padding: 10px 14px; border-radius: 12px; background: var(--paper); color: var(--ink); font: 13px/1.4 var(--sans); box-shadow: var(--ombre); }
 .maplibregl-popup-content strong { display: block; font-weight: 600; }
 .maplibregl-popup-content span { color: var(--ink-3); }
 .maplibregl-popup-tip { border-top-color: var(--paper) !important; border-bottom-color: var(--paper) !important; }
-/* Pendant la lecture d'un résultat, la pilule des points testés s'efface : la bulle (dans la carte, sous les
-   éléments flottants) pourrait passer dessous. Elle revient à la fermeture de la bulle. */
-.carte-zone:has(.bulle-eval) .comparateur { visibility: hidden; }
-.bulle-eval .maplibregl-popup-content { width: 320px; max-height: calc(100dvh - 120px); overflow-y: auto; padding: 20px; border-radius: var(--r-grand); }
-.bulle-eval .maplibregl-popup-close-button { top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 50%; font-size: 20px; color: var(--ink); }
-.bulle-eval .maplibregl-popup-close-button:hover { background: var(--surface-strong); }
+/* Le résultat d'un clic sur la carte : une carte en tête du panneau. La carte, elle, ne bouge pas. */
+.resultat-panneau { position: relative; padding: 20px; border: 1px solid var(--ink); border-radius: var(--r-card); background: var(--paper); }
+.fermer-resultat { position: absolute; top: 12px; right: 12px; }
 .eval { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .eval-titre { margin: 0; padding-right: 30px; font-size: 16px; font-weight: 600; line-height: 1.35; }
 .eval-chargement, .eval-erreur { margin: 0; color: var(--ink-3); }
@@ -548,7 +545,9 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
   .app.plein { grid-template-columns: 0px 1fr; }
   .app.plein .panneau { visibility: hidden; }
   .recherche { width: min(520px, calc(100% - 380px)); }
-  .resultat-mobile { display: none !important; }
+  /* Carte seule : le panneau est replié, le résultat flotte en haut à gauche de la carte. */
+  .app.plein .resultat-panneau { visibility: visible; position: fixed; z-index: 4; top: 76px; left: 16px; width: 380px;
+    max-height: calc(100dvh - 92px); overflow-y: auto; border-color: var(--line); box-shadow: var(--ombre); }
 }
 
 /* Téléphone : la carte en haut (58 % de l'écran), le panneau défile dessous. La colonne ne s'élargit jamais
@@ -566,9 +565,7 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
   .recherche { top: 10px; }
   .recherche input { height: 46px; }
   .legende, .astuce, .outils-haut, .raccourci { display: none; }
-  .bulle-eval .maplibregl-popup-content { width: 280px; }
-  .resultat-mobile { padding: 16px; border: 1px solid var(--ink); border-radius: var(--r-card); background: var(--paper); scroll-margin-top: calc(58dvh + 12px); }
-  .resultat-mobile .eval-titre { padding-right: 0; }
+  .resultat-panneau { padding: 16px; scroll-margin-top: calc(58dvh + 12px); }
   .bascule-notes { position: absolute; z-index: 3; left: 10px; top: 64px; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px;
     border: 0; border-radius: var(--r-pilule); background: var(--paper); box-shadow: var(--ombre); color: var(--ink); font: 600 13px/1 var(--sans); cursor: pointer; }
   .bascule-notes svg { font-size: 16px; }
@@ -579,7 +576,7 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
 
 /* ---------- Verre : tout ce qui flotte sur une carte (accueil et carte de travail) ----------
    Blanc translucide, flouté et saturé, bordé d'un reflet clair : la carte se devine dessous, le texte reste net.
-   Les bulles de résultat (texte long) restent opaques. Sans transparence demandée par le système : blanc plein. */
+   Le résultat d'un clic (texte long) reste opaque. Sans transparence demandée par le système : blanc plein. */
 :is(.recherche input, .legende, .marque-pastille, .bascule-panneau, .comparateur, .bascule-notes, .chargement, .demo-fiche, .agrandir) {
   background: rgb(255 255 255 / .8); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px);
   border: 1px solid rgb(255 255 255 / .7); box-shadow: var(--ombre), 0 14px 32px -18px rgb(0 0 0 / .28);
