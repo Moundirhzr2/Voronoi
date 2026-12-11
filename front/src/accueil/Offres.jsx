@@ -30,7 +30,7 @@ export function Tarifs() {
     <section className="tarifs" id="tarifs" aria-labelledby="tarifs-titre" tabIndex={-1}>
       <Revele className="section-tete">
         <h2 id="tarifs-titre">Tarifs</h2>
-        <p>Gratuit pour essayer. Les formules payantes ajoutent des outils pour décider et présenter son choix.</p>
+        <p>Gratuit pour essayer.</p>
       </Revele>
       <div className="tarifs-grille">
         {FORMULES.map((f, i) => (
@@ -86,7 +86,7 @@ export function Contact() {
     <section className="contact" id="contact" aria-labelledby="contact-titre" tabIndex={-1}>
       <Revele className="section-tete">
         <h2 id="contact-titre">Contactez-nous</h2>
-        <p>Une question sur la note, une ville qui manque, un projet de réseau : écrivez-nous.</p>
+        <p>Une question ? Écrivez-nous.</p>
       </Revele>
       <Revele rang={1} className="contact-carte">
         <AnimatePresence mode="wait" initial={false}>

@@ -9,13 +9,13 @@ import point from "./captures/point.jpg";
 // Trois vraies captures de la carte de travail (Mulhouse, une boulangerie), une par étape.
 const ETAPES = [
   { titre: "Décrivez votre projet", image: suggestions,
-    texte: "Une phrase suffit : boulangerie, coiffeur, restaurant japonais… Terroir propose les cinq meilleurs emplacements de la ville et colore les rues selon leur note.",
+    texte: "Une phrase suffit : les cinq meilleurs coins arrivent.",
     alt: "La carte de travail : le projet « boulangerie artisanale », les cinq emplacements proposés à Mulhouse et la ville colorée selon la note." },
   { titre: "Comprenez chaque emplacement", image: detail,
-    texte: "Chaque note s'explique : clients à portée, concurrents autour, passage, commerces voisins. La zone où vous seriez le plus proche s'affiche sur la carte.",
+    texte: "Sa note, ses atouts et sa zone de Voronoï.",
     alt: "Le premier emplacement ouvert : ses raisons, et sa zone de clientèle dessinée sur la carte." },
   { titre: "Testez n'importe quelle adresse", image: point,
-    texte: "Cliquez sur la carte ou tapez une adresse : la note arrive avec ses raisons. Gardez les meilleures et partagez le lien.",
+    texte: "Un clic sur la carte, la note arrive.",
     alt: "Une adresse testée sur la carte : sa note de 9,0 sur 10 et ses raisons dans une bulle." },
 ];
 

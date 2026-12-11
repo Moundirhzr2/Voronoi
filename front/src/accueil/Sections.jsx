@@ -63,9 +63,8 @@ export function Preuve() {
         <h2 id="preuve-titre">Vérifiée sur 296 vraies ouvertures.</h2>
         <p className="preuve-chiffre">
           <strong><Compteur valeur={47} format={entier} actif={vue} duree={1.4} /></strong>
-          des restaurants ouverts entre 2022 et 2025 à Mulhouse, Colmar et Strasbourg étaient dans les 30&nbsp;% d'emplacements les mieux notés de leur ville. Le hasard en placerait 30&nbsp;%.
+          des restaurants ouverts depuis 2022 étaient dans le top 30&nbsp;% des emplacements. Le hasard : 30&nbsp;%.
         </p>
-        <p>Chaque ville a été notée par un modèle qui ne l'avait jamais vue : de 40&nbsp;% à Strasbourg à 61&nbsp;% à Colmar.</p>
       </Revele>
       <Revele as="figure" rang={1} className="graphe">
         <div className="graphe-zone" role="img" aria-label="Part des 296 ouvertures par tranche de note sur 10 : de 0 à 1, 3 % ; de 1 à 2, 4 % ; de 2 à 3, 7 % ; de 3 à 4, 8 % ; de 4 à 5, 8 % ; de 5 à 6, 12 % ; de 6 à 7, 12 % ; de 7 à 8, 17 % ; de 8 à 9, 17 % ; de 9 à 10, 12 %. Au hasard, chaque tranche en aurait 10 %.">
@@ -83,7 +82,7 @@ export function Preuve() {
         <div className="graphe-axe" aria-hidden="true">
           {BARRES.map(([, tranche]) => <span key={tranche}>{tranche.replace(" à ", "-")}</span>)}
         </div>
-        <figcaption>Part des 296 ouvertures selon la note de leur emplacement, de 0 à 10. Les trois tranches les mieux notées en réunissent 47&nbsp;%.</figcaption>
+        <figcaption>Les 296 ouvertures, par note de leur emplacement.</figcaption>
       </Revele>
     </section>
   );
@@ -101,13 +100,12 @@ export function Questions() {
   return (
     <section className="questions" id="questions" aria-labelledby="questions-titre" tabIndex={-1}>
       <Revele className="section-tete">
-        <h2 id="questions-titre">Avant de vous fier à la note</h2>
-        <p>Ce que la note dit, ce qu'elle ne dit pas, et d'où viennent les données.</p>
+        <h2 id="questions-titre">Questions</h2>
         <a className="lien-action" href="#contact">Poser une autre question</a>
       </Revele>
       <Revele rang={1} className="questions-liste">
-        {QUESTIONS.map(([question, reponse], i) => (
-          <details key={question} className="question" open={i === 0 ? true : undefined}>
+        {QUESTIONS.map(([question, reponse]) => (
+          <details key={question} className="question">
             <summary><CaretDown weight="bold" aria-hidden="true" />{question}</summary>
             <p>{reponse}</p>
           </details>

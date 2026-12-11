@@ -207,7 +207,7 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .fiche-detail h3 { margin: 0 0 -6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
 .fiche-detail p { margin: 0; font-size: 14px; color: var(--ink-2); }
 .fiche-detail .bouton { justify-self: start; }
-.touches { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.touches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .touches li { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
 .touches li span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .touches li span:last-child { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -294,16 +294,29 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
   border: 1px solid var(--line); border-radius: var(--r-control); background: var(--paper); font-size: 13px; color: var(--ink-2); cursor: pointer; }
 .critere-zone input { grid-row: 2; grid-column: 1 / -1; width: 100%; margin: 0; cursor: pointer; }
 .critere-zone output { grid-row: 1; grid-column: 2; font-size: 13px; font-weight: 600; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
-.details-eval summary { cursor: pointer; list-style: none; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.details-eval summary::-webkit-details-marker { display: none; }
-.details-eval[open] { display: grid; gap: 10px; }
+/* « Détails » : un bouton discret qui ouvre l'explication complète ; fermé, rien de plus ne s'affiche. */
+.details-eval summary, .legende-cles summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.details-eval summary:hover, .legende-cles summary:hover { color: var(--ink); }
+.details-eval summary::-webkit-details-marker, .legende-cles summary::-webkit-details-marker { display: none; }
+.details-eval summary svg, .legende-cles summary svg { font-size: 13px; transition: rotate .2s var(--ease); }
+.details-eval[open] > summary svg, .legende-cles[open] > summary svg { rotate: 180deg; }
+.details-eval[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .details-eval h3 { margin: 4px 0 -4px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.details-phrase { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.details-phrase b { font-weight: 600; color: var(--ink); }
+.legende-cles[open] > summary { margin-bottom: 8px; }
+/* Les critères en bref : une pastille par critère, le titre seul ; atout en griotte, point faible en gris. */
+.criteres-brefs { display: flex; flex-wrap: wrap; gap: 6px; }
+.critere-bref { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: var(--r-pilule); background: var(--sunken); color: var(--ink-2); }
+.critere-bref svg { flex: none; font-size: 14px; color: var(--ink-3); }
+.critere-bref .critere-titre { font-size: 12px; font-weight: 600; color: inherit; white-space: nowrap; }
+.critere-bref[data-genre="plus"] { background: var(--accent-teinte); color: var(--accent-fonce); }
+.critere-bref[data-genre="plus"] svg { color: var(--accent); }
 
-/* Locaux libres : leur propre teinte (sarcelle), comme sur la carte. */
-.local-info { display: grid; grid-template-columns: 22px 1fr; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r-control); background: #e6f0f1; color: #1d4b54; font-size: 14px; line-height: 1.4; }
-.local-info svg { font-size: 20px; color: #1d6b78; }
-.local-info span { display: grid; }
-.local-info strong { font-size: 14px; color: #12363d; }
+/* Locaux libres : leur propre teinte (sarcelle), comme sur la carte ; une pastille, l'histoire dans « Détails ». */
+.local-info { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; border-radius: var(--r-control); background: #e6f0f1; font-size: 13px; line-height: 1.3; }
+.local-info svg { flex: none; font-size: 18px; color: #1d6b78; }
+.local-info strong { font-weight: 600; color: #12363d; }
 
 .focus-type { margin: -6px 0 0; font-size: 14px; color: var(--ink-3); }
 .focus-compte { margin: 0; font-size: 14px; color: var(--ink-2); }
@@ -417,10 +430,9 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .sym-loin { width: 12px; height: 12px; background: rgb(212 35 79 / .1); border: 2px solid var(--accent); box-shadow: none; }
 .sym-lien { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--accent); box-shadow: none; }
 .sym-actuelle { width: 14px; height: 14px; border-radius: 3px; background: transparent; border: 2.5px solid var(--ink); box-shadow: none; }
-/* Dans la bulle d'une adresse notée : deux lignes Voronoï sur fond griotte pâle. */
-.eval-voronoi { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; padding: 10px 12px; border-radius: 10px; background: var(--accent-teinte); }
-.eval-voronoi svg { margin-top: 1px; font-size: 18px; color: var(--accent-fonce); }
-.eval-voronoi p { display: grid; gap: 2px; margin: 0; font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+/* Dans la bulle d'une adresse notée : une ligne Voronoï (habitants de sa zone, voisins de Delaunay). */
+.eval-voronoi { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; line-height: 1.35; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.eval-voronoi svg { flex: none; font-size: 18px; color: var(--accent); }
 .eval-voronoi b { font-weight: 600; color: var(--ink); }
 
 /* Repères : pilules blanches à texte encre, comme les prix sur une carte de location. Le très bon (9 et plus) en griotte,
@@ -458,7 +470,7 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .bulle-eval .maplibregl-popup-content { width: 320px; max-height: calc(100dvh - 120px); overflow-y: auto; padding: 20px; border-radius: var(--r-grand); }
 .bulle-eval .maplibregl-popup-close-button { top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 50%; font-size: 20px; color: var(--ink); }
 .bulle-eval .maplibregl-popup-close-button:hover { background: var(--surface-strong); }
-.eval { display: grid; gap: 14px; }
+.eval { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .eval-titre { margin: 0; padding-right: 30px; font-size: 16px; font-weight: 600; line-height: 1.35; }
 .eval-chargement, .eval-erreur { margin: 0; color: var(--ink-3); }
 .eval-erreur { color: var(--erreur); }
